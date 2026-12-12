@@ -1,0 +1,127 @@
+/* Orders and stock */
+#workflow-counts { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 20px; }
+.neutral { --ink:#59665e; --spot:#8c9995; --pale:#f0f3f2; }
+.blue { --ink:#275da9; --spot:#4984d6; --pale:#e8f2ff; }
+.purple { --ink:#6945ad; --spot:#9872d9; --pale:#f2ebff; }
+.amber { --ink:#905813; --spot:#e9a142; --pale:#fff3dc; }
+.red { --ink:#ac433b; --spot:#e6695a; --pale:#fff0ee; }
+.green { --ink:#087254; --spot:#21a576; --pale:#e6f8f0; }
+.stage-tag, .status-filter { display: inline-flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 560; }
+.stage-tag { padding: 4px 10px; color:var(--ink); background:var(--pale); border-radius: 16px; }
+.stage-dot, .stage-tag::before { content:""; flex:none; width:7px; height:7px; background:var(--spot); border-radius:50%; }
+.status-filter { border-radius: 9px; padding: 8px 11px; border:1px solid var(--edge); background:white; color:#52615a; min-height:39px; }
+.status-filter b { color:var(--dark); font-weight:650; }
+.status-filter:first-child .stage-dot { display:none; }
+.status-filter[aria-pressed=true] { color: var(--green); border-color:#79bc9f; background:#e7f7ef; }
+.status-filter[aria-pressed=true] b { color:inherit; }
+.status-filter:hover { border-color:#79bc9f; }
+.muted { color:#6d7a74; font-weight:400; }
+#worker-filter select { height:36px; max-width:175px; }
+#selection { background:#eaf8f0; color:#106c50; display:flex; gap:16px; padding:11px var(--pad); font-weight:600; }
+#selection button { font-weight:500; text-decoration:underline; }
+#main .table-scroll .pick { width: 38px; padding-right:0; }
+.pick input { width:17px; height:17px; margin:0; vertical-align:middle; cursor:pointer; accent-color:var(--green); }
+#main tr.selected { background:#f2fbf6; }
+.job-title { display:grid; gap:2px; text-align:left; }
+.job-title small { font-size:12px; color:#74817c; }
+.job-title .shortage-label { color:#a24d40; }
+.compact-workers { display:none; }
+#main[data-page="orders"] .product-name { max-width:min(24vw,380px); }
+.job-name { width:32%; }
+.job-qty, .job-value { padding-right:22px; }
+td.job-value { font-weight:600; color:var(--dark); }
+td.job-name { padding-block:10px; }
+.stock-note span, .worker-list { display:block; max-width:16vw; white-space:normal; overflow-wrap:anywhere; }
+td.assignees, td.stock-note { padding-block:10px; }
+#main[data-page="stock"] td { min-height:64px; }
+#main[data-page="stock"] #export { background:white; color:var(--text); border-color:var(--edge); }
+#main[data-page="stock"] #export:hover { background:var(--mint); }
+#main[data-page="stock"] .toolbar { flex-direction:row-reverse; }
+.record-actions { display:flex; margin-top:12px; gap:10px; justify-content:flex-end; }
+.record-actions .primary, #details .actions .primary:has(#item-orders) { font-weight:600; }
+#details .actions:has(a) #item-orders { color:var(--text); background:white; border-color:var(--edge); }
+#details dd { text-align:right; overflow-wrap:anywhere; max-width:65%; }
+.detail-intro > div { min-width:0; overflow-wrap:anywhere; }
+.line-details { white-space:nowrap; margin-left:auto; }
+#editor { width:min(500px,94vw); max-height:90dvh; }
+#editor .panel-title { margin-bottom:14px; }
+#editor .detail-intro { background:#f5f8f6; padding:12px; border-radius:10px; font-size:14px; }
+#editor .detail-intro .thumb { width:42px; height:42px; }
+#editor .detail-intro small { font-size:12px; }
+#editor form label { display:block; font-size:13.5px; font-weight:600; margin:14px 0 6px; }
+#editor input, #editor select, #editor textarea {
+  display:block; font:inherit; font-weight:400; width:100%; border-radius:8px; padding:10px 11px;
+  background:white; border:1px solid #d9e1dc; color:var(--dark); margin-top:6px;
+}
+#editor textarea { resize:vertical; min-height:56px; }
+#editor .hint { font-size:12px; margin-top:6px; }
+#editor .error { padding:10px; color:#a23a32; background:#fff0ec; border-radius:8px; font-size:13px; margin-top:10px; }
+#editor .actions { margin-top:16px; }
+#editor .add-worker { display:flex; align-items:center; gap:8px; }
+#editor #worker-name { margin-top:0; }
+#team, #suggested { display:flex; flex-wrap:wrap; gap:6px; }
+#team:not(:empty) { margin-bottom:9px; }
+#team button, #suggested button { background:var(--mint); color:var(--green); padding:5px 10px; border-radius:16px; gap:5px; font-size:13px; overflow-wrap:anywhere; }
+#team .icon { width:14px; height:14px; }
+#suggested button { background:#f2f5f3; color:#45594f; margin-top:6px; }
+#editor summary { color:var(--green); font-weight:570; cursor:pointer; }
+#editor ul { max-height:120px; overflow:auto; padding-left:20px; }
+#history:not(:empty) { border-top:1px solid var(--edge); margin-top:21px; padding-top:16px; }
+#history h3 { font-size:15px; margin:0; }
+#history ol { list-style:none; margin:16px 0 0 4px; padding:0; }
+#history li { position:relative; border-left:2px solid var(--edge); padding:0 0 18px 15px; font-size:13px; overflow-wrap:anywhere; }
+#history li::before { content:""; position:absolute; width:9px; height:9px; border-radius:50%; background:#acbcb5; left:-5px; top:8px; }
+#history li:first-child::before { background:var(--green); }
+#history li:last-child { padding-bottom:0; }
+#history li div { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:5px; }
+#history time { color:var(--muted); font-size:12px; }
+#history b, #history p { display:block; margin-top:5px; }
+#history p { color:#50625b; white-space:pre-line; }
+#notice { position:fixed; bottom:24px; left:50%; transform:translateX(-50%); z-index:10; border-radius:10px; background:#123a2b; color:white; padding:13px 20px; box-shadow:0 4px 16px #122e2330; width:max-content; max-width:90vw; text-align:center; }
+@media (max-width:1100px) {
+  .header-content { gap:24px; }
+  nav { gap:18px; }
+  #main[data-page="orders"] .table-tools { flex-wrap:wrap; }
+  #main[data-page="orders"] .search { width:205px; }
+  .stock-note, .job-value { display:none; }
+}
+@media (max-width:900px) {
+  .assignees { display:none; }
+  .compact-workers { display:block; max-width:31vw; white-space:normal; overflow-wrap:anywhere; }
+  #main[data-page="orders"] .product-name { max-width:34vw; }
+  #main[data-page="orders"] .table-controls { flex-wrap:wrap; }
+  #main[data-page="orders"] .search { flex:1; min-width:140px; }
+  .last-update { display:none; }
+}
+@media(max-width:620px) {
+  nav { gap:0; }
+  nav a { gap:4px; font-size:13px; }
+  #main[data-page="stock"] .title-row { flex-wrap:wrap; gap:14px; }
+  #main[data-page="stock"] #export { position:static; height:39px; }
+  #main[data-page="stock"] .toolbar { justify-content:flex-end; }
+  #workflow-counts { flex-wrap:nowrap; overflow-x:auto; margin-bottom:12px; padding-bottom:5px; }
+  .status-filter { white-space:nowrap; font-size:12px; }
+  #main[data-page="orders"] .product-cell .thumb, .eta { display:none; }
+  #main[data-page="orders"] .product-name, .compact-workers { max-width:35vw; }
+  #main[data-page="orders"] .job-title small { font-size:10px; white-space:normal; }
+  .job-title { gap:1px; }
+  #main .table-scroll .pick { padding-left:10px; width:30px; }
+  .stage-tag { font-size:11px; padding:4px 7px; white-space:normal; gap:5px; line-height:1.3; text-align:left; }
+  .stage { max-width:31vw; }
+  .job-qty { max-width:42px; }
+  #worker-filter { max-width:45%; }
+  #worker-filter select { max-width:100%; }
+  #main[data-page="orders"] .table-controls { display:grid; grid-template-columns:auto 1fr; width:100%; }
+  #main[data-page="orders"] .search { width:100%; }
+  #main[data-page="orders"] #worker-filter { max-width:35vw; }
+  #main[data-page="orders"] .table-controls .control { padding:0 8px; }
+  #editor { padding:16px; }
+  #editor .detail-intro { flex-wrap:wrap; }
+  #editor .detail-intro>div { flex:1; min-width:130px; }
+  .record-actions .control { white-space:normal; }
+  .record-actions .control .icon { display:none; }
+}
+@media(max-width:445px) {
+  nav a .icon { display:none; }
+  #main[data-page="stock"] .stock-name .thumb { display:none; }
+}

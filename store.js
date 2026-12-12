@@ -1,0 +1,86 @@
+import { normalize } from './model.js';
+import { decode, prepare, schema, toCells, WorkError } from './workflow.js';
+
+// The build includes a digest, never the spreadsheet URL or the account used on the local PC.
+export async function matchSheet(text, digest) {
+  let address;
+  try { address = new URL(text.trim()); } catch { return ''; }
+  if (address.origin !== 'https://docs.google.com' || address.username || address.password) return '';
+  const match = address.pathname.match(/^\/spreadsheets\/(?:u\/\d+\/)?d\/([a-zA-Z0-9_-]+)(?:\/|$)/);
+  if (!match) return '';
+  return await fingerprint(match[1]) === digest ? match[1] : '';
+}
+
+async function fingerprint(value) {
+  const bytes = await crypto.subtle.digest('SHA-256',new TextEncoder().encode(value));
+  return Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2,'0')).join('');
+}
+
+export function connectSheet(id, orderDigest, getToken, denied, http = fetch) {
+  if (!/^[a-zA-Z0-9_-]+$/.test(id)) throw new Error('Check the Google Sheet link.');
+  const base = 'https://sheets.googleapis.com/v4/spreadsheets/' + id;
+  let link = '';
+  async function request(path, write) {
+    const token = getToken();
+    if (!token) throw new Error('Sign in again to open the sheet.');
+    const response = await http(base + path, {
+      method:write ? 'POST' : 'GET',
+      headers:{Authorization:'Bearer ' + token, ...(write && {'Content-Type':'application/json'})},
+      body:write ? JSON.stringify(write) : undefined,
+      mode:'cors', redirect:'error', credentials:'omit', cache:'no-store',
+      referrerPolicy:'no-referrer', signal:AbortSignal.timeout(20000)
+    });
+    if (!response.ok) {
+      if (response.status === 401 || response.status === 404 || (response.status === 403 && !write)) {
+        denied();
+        throw new Error(response.status === 401 ? 'Your sign-in expired. Connect again.'
+          : 'Google denied access. Check the account, sheet sharing and Google Sheets API settings.');
+      }
+      if (response.status === 403) throw new Error('Google denied this change. Only editors of this sheet can save updates.');
+      if (response.status === 429) throw new Error('Google is temporarily limiting requests. Try again in a minute.');
+      throw new Error('Google Sheets could not complete the request. Check your connection and try again.');
+    }
+    return response.json();
+  }
+
+  async function readAll() {
+    const {sheets} = await request('?fields=sheets(properties(sheetId,title,gridProperties(rowCount)),tables(tableId,name,range))');
+    const tabs = await Promise.all(sheets.map(t => fingerprint(id + ':' + t.properties.sheetId)));
+    const source = sheets[tabs.indexOf(orderDigest)];
+    if (!source) throw new Error('The order tab is missing.');
+    const query = new URLSearchParams({valueRenderOption:'UNFORMATTED_VALUE'});
+    const add = (tab, address) => query.append('ranges',"'" + tab.properties.title.replaceAll("'","''") + "'!" + address + tab.properties.gridProperties.rowCount);
+    add(source,'A2:E');
+    const tables = {};
+    for (const [kind, spec] of Object.entries(schema)) {
+      const tab = sheets.find(t=> t.properties.title === spec.title);
+      const found = tab?.tables?.find(t=>t.name === spec.table);
+      if (!found || found.range.sheetId !== tab.properties.sheetId) throw new Error('Check the ' + spec.title + ' table.');
+      tables[kind] = {sheetId:tab.properties.sheetId,tableId:found.tableId};
+      add(tab,kind === 'jobs' ? 'A1:J' : 'A1:H');
+    }
+    const result = await request('/values:batchGet?' + query);
+    const [raw,jobs,stock] = result.valueRanges.map(r=>r.values || []);
+    const data = normalize(raw);
+    if (data.invalidDates.length && !data.rows.length) throw new Error('The order dates could not be read.');
+    link = 'https://docs.google.com/spreadsheets/d/' + id + '/edit#gid=' + Number(source.properties.sheetId);
+    return {tables, data:{...data,jobs:decode('jobs',jobs),stock:decode('stock',stock),synced:new Date().toISOString()}};
+  }
+
+  async function save(input) {
+    const {data,tables} = await readAll();
+    const events = prepare(data,input);
+    const rows = events.map(event => toCells(input.kind,event));
+    try {
+      await request(':batchUpdate',{requests:[{appendCells:{...tables[input.kind],rows,fields:'userEnteredValue'}}]});
+      const confirmed = (await readAll()).data;
+      const ids = new Set(confirmed[input.kind].map(event=>event.version));
+      if (!events.every(event=>ids.has(event.version))) throw new Error('Unconfirmed');
+      return confirmed;
+    } catch (err) {
+      if (err instanceof WorkError || err.message.startsWith('Google denied')) throw err;
+      throw new Error('Could not confirm this save. Refresh and check the history before trying again.');
+    }
+  }
+  return {read:async()=>(await readAll()).data, save, link:()=>link};
+}
