@@ -278,8 +278,7 @@ export function createLabels(loadCatalog) {
     new ResizeObserver(fitSheet).observe(stage);
     orientation.addEventListener("change", showSheet);
     desktopPrint.addEventListener("preview-label", () => {
-      const { orientation: initial } = labelPageSize(printJob);
-      orientation.querySelector(`[value="${initial}"]`).checked = true;
+      orientation.querySelector("input[checked]").checked = true;
       showSheet();
     });
     desktopPrint.addEventListener("save-label-pdf", () => exportLabel("pdf", selected()));
