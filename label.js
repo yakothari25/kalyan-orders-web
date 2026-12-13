@@ -151,6 +151,12 @@ export async function readLabelSheets(tabs, readRanges) {
   return result;
 }
 
+// The artwork keeps the dimensions validated by the editor, including the barcode.
+export function labelPageSize({width, height}, orientation = width > height ? "landscape" : "portrait") {
+  const rotated = (orientation === "landscape") !== (width > height);
+  return { width: rotated ? height : width, height: rotated ? width : height, rotated, orientation };
+}
+
 export function labelProducts(catalog, products) {
   const result = new Map(products);
   const byCode = new Map(catalog.map(p => [p.id, p]));

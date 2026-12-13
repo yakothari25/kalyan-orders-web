@@ -54,6 +54,11 @@
 .label-actions [hidden], .label-actions[hidden] { display: none; }
 #print-output { display: none; }
 .export-layout { position: fixed; left: -10000px; top: 0; pointer-events: none; }
+.turned-label { overflow: hidden; background: #fff; }
+.turned-label > .label {
+  /* Keep the artwork in flow so Chromium prints it as one piece before rotating it. */
+  transform-origin: top left; transform: rotate(90deg) translateY(-100%);
+}
 
 .label {
   -webkit-text-size-adjust: none;
@@ -141,6 +146,6 @@
   html, body { margin: 0; padding: 0; background: #fff; }
   body:has(#print-output:not(:empty)) > :not(#print-output) { display: none !important; }
   #print-output { display: block; }
-  #print-output .label { break-inside: avoid; print-color-adjust: exact; }
-  #print-output .label + .label { break-before: page; }
+  #print-output > * { break-inside: avoid; print-color-adjust: exact; }
+  #print-output > * + * { break-before: page; }
 }

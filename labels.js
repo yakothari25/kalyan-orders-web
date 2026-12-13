@@ -1,4 +1,4 @@
-import { code128, findProduct, labelProducts, matchLabel, normalizeProductName, parseQuantity, readCatalog } from "./label.js";
+import { code128, findProduct, labelPageSize, labelProducts, matchLabel, normalizeProductName, parseQuantity, readCatalog } from "./label.js";
 import { createLabelFile } from "./export-label.js";
 
 export function createLabels(loadCatalog) {
@@ -236,16 +236,23 @@ export function createLabels(loadCatalog) {
 
   const desktopPrint = document.querySelector("#desktop-print");
   let printJob;
-  function renderPrintPages({values, barcode, width, height}, copies) {
-    pageSize.textContent = `@page { size: ${width}mm ${height}mm; margin: 0; }`;
-    printOutput.style.setProperty("--label-width", width + "mm");
-    printOutput.style.setProperty("--label-height", height + "mm");
+  function makeLabelPage({values, barcode, width, height}, page) {
+    const label = element("article", "label");
+    label.style.setProperty("--label-width", width + "mm");
+    label.style.setProperty("--label-height", height + "mm");
+    renderLabel(label, values, barcode);
+    if (!page.rotated) return label;
+    const sheet = element("div", "turned-label");
+    sheet.style.width = page.width + "mm";
+    sheet.style.height = page.height + "mm";
+    sheet.append(label);
+    return sheet;
+  }
+  function renderPrintPages(job, copies, orientation) {
+    const page = labelPageSize(job, orientation);
+    pageSize.textContent = `@page { size: ${page.width}mm ${page.height}mm; margin: 0; }`;
     const pages = document.createDocumentFragment();
-    for (let i = 0; i < copies; i++) {
-      const label = element("article", "label");
-      renderLabel(label, values, barcode);
-      pages.append(label);
-    }
+    for (let i = 0; i < copies; i++) pages.append(makeLabelPage(job, page));
     printOutput.replaceChildren(pages);
   }
   function clearPrintPages() {
@@ -253,12 +260,36 @@ export function createLabels(loadCatalog) {
     pageSize.textContent = "";
   }
   if (desktopPrint) {
+    const stage = desktopPrint.querySelector(".print-sheet");
+    const orientation = desktopPrint.querySelector("#print-orientation");
+    const selected = () => orientation.querySelector(":checked").value;
+    function fitSheet() {
+      const paper = stage.firstElementChild;
+      if (!desktopPrint.open || !paper?.offsetWidth || !paper.offsetHeight) return;
+      const zoom = Math.min((stage.clientWidth - 56) / paper.offsetWidth, (stage.clientHeight - 56) / paper.offsetHeight);
+      paper.style.setProperty("--print-zoom", zoom);
+    }
+    function showSheet() {
+      const page = labelPageSize(printJob, selected());
+      desktopPrint.querySelector("#print-stock").textContent = page.width + " × " + page.height + " mm";
+      stage.replaceChildren(makeLabelPage(printJob, page));
+      fitSheet();
+    }
+    new ResizeObserver(fitSheet).observe(stage);
+    orientation.addEventListener("change", showSheet);
+    desktopPrint.addEventListener("preview-label", () => {
+      const { orientation: initial } = labelPageSize(printJob);
+      orientation.querySelector(`[value="${initial}"]`).checked = true;
+      showSheet();
+    });
+    desktopPrint.addEventListener("save-label-pdf", () => exportLabel("pdf", selected()));
     desktopPrint.addEventListener("prepare-label-pages", () => {
       const copies = document.querySelector("#print-copies");
-      if (printJob && copies.validity.valid) renderPrintPages(printJob,copies.valueAsNumber);
+      if (printJob && copies.validity.valid) renderPrintPages(printJob, copies.valueAsNumber, selected());
     });
     desktopPrint.addEventListener("close", () => {
       printJob = null;
+      stage.replaceChildren();
       clearPrintPages();
     });
     desktopPrint.addEventListener("clear-label-pages", clearPrintPages);
@@ -276,10 +307,6 @@ export function createLabels(loadCatalog) {
     if (!form.reportValidity() || job.error) return;
     if (desktopPrint) {
       printJob = job;
-      const paper = desktopPrint.querySelector(".label");
-      paper.style.setProperty("--label-width", job.width + "mm");
-      paper.style.setProperty("--label-height", job.height + "mm");
-      renderLabel(paper,job.values,job.barcode);
       desktopPrint.dispatchEvent(new Event("preview-label"));
       return;
     }
@@ -300,50 +327,48 @@ export function createLabels(loadCatalog) {
   });
 
   for (const button of exportButtons) {
-    button.addEventListener("click", async () => {
-      const { values, barcode, width, height, error } = updatePreview();
-      if (!form.reportValidity() || error) return;
+    button.addEventListener("click", () => exportLabel(button.dataset.labelExport));
+  }
 
-      const revision = labelRevision;
-      const format = button.dataset.labelExport;
-      clearPreparedFile();
-      for (const action of exportButtons) action.disabled = true;
-      status(labelStatus, format === "pdf" ? "Preparing PDF…" : "Preparing image…");
-      const layout = element("div", "export-layout");
-      layout.setAttribute("aria-hidden", "true");
-      const label = element("article", "label");
-      label.style.setProperty("--label-width", width + "mm");
-      label.style.setProperty("--label-height", height + "mm");
-      layout.append(label);
-      try {
-        renderLabel(label, values, barcode);
-        document.body.append(layout);
-        const file = await createLabelFile(label, { width, height, copies: Number(values.copies), name: values.name, format });
-        if (revision !== labelRevision) {
-          if (!labelStatus.textContent) status(labelStatus, "Label changed. Export again to save the updated label.");
-          return;
-        }
-        const fileType = format === "pdf" ? "PDF" : "PNG";
-        exportDownload.href = URL.createObjectURL(file);
-        exportDownload.download = file.name;
-        exportDownload.textContent = `Download ${fileType}`;
-        preparedFile = file;
-        exportShare.hidden = typeof navigator.share !== "function" || !navigator.canShare?.({ files: [file] });
-        exportResult.hidden = false;
-        status(labelStatus, `${fileType} ready.`);
-        // Android gets an explicit tap for the download or native share action.
-        if (isAndroid) exportResult.scrollIntoView({ block: "nearest" });
-        else exportDownload.click();
-      } catch (error) {
-        console.error("Label export failed", error);
-        if (revision === labelRevision) {
-          status(labelStatus, "The download could not be created. Try again or use Print labels.", true);
-        }
-      } finally {
-        layout.remove();
-        for (const action of exportButtons) action.disabled = false;
+  async function exportLabel(format, orientation) {
+    const job = updatePreview();
+    if (!form.reportValidity() || job.error) return;
+    const page = labelPageSize(job, orientation);
+    const revision = labelRevision;
+    clearPreparedFile();
+    for (const action of exportButtons) action.disabled = true;
+    status(labelStatus, format === "pdf" ? "Preparing PDF…" : "Preparing image…");
+    const layout = element("div", "export-layout");
+    layout.setAttribute("aria-hidden", "true");
+    const label = makeLabelPage(job, page);
+    layout.append(label);
+    try {
+      document.body.append(layout);
+      const file = await createLabelFile(label, { width: page.width, height: page.height, copies: Number(job.values.copies), name: job.values.name, format });
+      if (revision !== labelRevision) {
+        if (!labelStatus.textContent) status(labelStatus, "Label changed. Export again to save the updated label.");
+        return;
       }
-    });
+      const fileType = format === "pdf" ? "PDF" : "PNG";
+      exportDownload.href = URL.createObjectURL(file);
+      exportDownload.download = file.name;
+      exportDownload.textContent = `Download ${fileType}`;
+      preparedFile = file;
+      exportShare.hidden = typeof navigator.share !== "function" || !navigator.canShare?.({ files: [file] });
+      exportResult.hidden = false;
+      status(labelStatus, `${fileType} ready.`);
+      // Android gets an explicit tap for the download or native share action.
+      if (isAndroid) exportResult.scrollIntoView({ block: "nearest" });
+      else exportDownload.click();
+    } catch (error) {
+      console.error("Label export failed", error);
+      if (revision === labelRevision) {
+        status(labelStatus, "The download could not be created. Try again or use Print labels.", true);
+      }
+    } finally {
+      layout.remove();
+      for (const action of exportButtons) action.disabled = false;
+    }
   }
 
   const sourceStatus = document.querySelector("#label-source");
