@@ -234,25 +234,57 @@ export function createLabels(loadCatalog) {
     if (details) details.open = true;
   }, true);
 
-  form.addEventListener("submit", event => {
-    event.preventDefault();
-    const { values, barcode, width, height, error } = updatePreview();
-    if (!form.reportValidity() || error) return;
+  const desktopPrint = document.querySelector("#desktop-print");
+  let printJob;
+  function renderPrintPages({values, barcode, width, height}, copies) {
     pageSize.textContent = `@page { size: ${width}mm ${height}mm; margin: 0; }`;
     printOutput.style.setProperty("--label-width", width + "mm");
     printOutput.style.setProperty("--label-height", height + "mm");
     const pages = document.createDocumentFragment();
-    for (let i = 0; i < Number(values.copies); i++) {
+    for (let i = 0; i < copies; i++) {
       const label = element("article", "label");
       renderLabel(label, values, barcode);
       pages.append(label);
     }
     printOutput.replaceChildren(pages);
-    window.print();
-  });
-  window.addEventListener("afterprint", () => {
+  }
+  function clearPrintPages() {
     printOutput.replaceChildren();
     pageSize.textContent = "";
+  }
+  if (desktopPrint) {
+    desktopPrint.addEventListener("prepare-label-pages", () => {
+      const copies = document.querySelector("#print-copies");
+      if (printJob && copies.validity.valid) renderPrintPages(printJob,copies.valueAsNumber);
+    });
+    desktopPrint.addEventListener("close", () => {
+      printJob = null;
+      clearPrintPages();
+    });
+    desktopPrint.addEventListener("clear-label-pages", clearPrintPages);
+    document.addEventListener("keydown", event => {
+      if (section.hidden || !event.ctrlKey || event.key.toLowerCase() !== "p") return;
+      event.preventDefault();
+      if (!desktopPrint.open && !section.inert) form.requestSubmit();
+    });
+  } else window.addEventListener("afterprint", clearPrintPages);
+
+  form.addEventListener("submit", event => {
+    event.preventDefault();
+    if (desktopPrint?.open) return;
+    const job = updatePreview();
+    if (!form.reportValidity() || job.error) return;
+    if (desktopPrint) {
+      printJob = job;
+      const paper = desktopPrint.querySelector(".label");
+      paper.style.setProperty("--label-width", job.width + "mm");
+      paper.style.setProperty("--label-height", job.height + "mm");
+      renderLabel(paper,job.values,job.barcode);
+      desktopPrint.dispatchEvent(new Event("preview-label"));
+      return;
+    }
+    renderPrintPages(job,Number(job.values.copies));
+    window.print();
   });
 
   exportShare.addEventListener("click", async () => {
