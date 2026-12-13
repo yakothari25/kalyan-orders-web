@@ -36,10 +36,12 @@ export function orderCatalog(rows, master = []) {
   }
   const header = master[0]?.map(v => clean(v).toLowerCase());
   if (header?.[0] === 'itemcode' && header[1] === 'name' && header[4] === 'defaultmrp') {
-    for (const [code, label,,, mrp] of master.slice(1)) {
+    for (const [code, label,, variant, mrp] of master.slice(1)) {
       const id = clean(code), name = clean(label), price = number(mrp);
       if (!id || !name || name === '0') continue;
-      byId.set(id, {id, name, price:price > 0 ? price : byId.get(id)?.price ?? null});
+      const pack = clean(variant);
+      byId.set(id, {id, name, price:price > 0 ? price : byId.get(id)?.price ?? null,
+        ...(price > 0 && {mrp:price}), ...(pack && {pack})});
     }
   }
   return [...byId.values()];

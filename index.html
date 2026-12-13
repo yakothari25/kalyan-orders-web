@@ -13,6 +13,8 @@
   <link rel="icon" href="logo.svg">
   <link rel="stylesheet" href="style.css">
   <link rel="stylesheet" href="work.css">
+  <link rel="stylesheet" href="labels.css">
+  <style id="page-size"></style>
   <link rel="stylesheet" href="login.css">
   <script type="module" src="app.js"></script>
 </head>
@@ -27,7 +29,7 @@
       <div class="signin-label">Kalyan <span>/</span> Operations</div>
       <div class="signin-heading">
         <h1>Daily orders</h1>
-        <span class="app-version" title="Dashboard version">v1.1.0</span>
+        <span class="app-version" title="Dashboard version">v1.2.0</span>
       </div>
       <p>View orders, assign work and track restocking with your team.</p>
       <form id="login-form">
@@ -53,13 +55,14 @@
     <div class="shell header-content">
       <div class="brand-group">
         <a class="brand" href="#overview" aria-label="Kalyan overview"><img alt="" width="37" height="37" src="logo.svg">Kalyan</a>
-        <span class="app-version" title="Dashboard version">v1.1.0</span>
+        <span class="app-version" title="Dashboard version">v1.2.0</span>
       </div>
       <nav aria-label="Dashboard">
         <a href="#overview" aria-current="page"><i data-icon="LayoutGrid"></i>Overview</a>
         <a href="#orders"><i data-icon="ClipboardList"></i>Orders</a>
         <a href="#products"><i data-icon="Package"></i>Products</a>
         <a href="#stock"><i data-icon="Boxes"></i>Stock</a>
+        <a href="#labels"><i data-icon="Barcode"></i>Labels</a>
       </nav>
       <div class="connection">
         <span class="sync" id="sync" role="status">Connecting…</span>
@@ -147,7 +150,81 @@
       </section>
       <footer><i data-icon="Info"></i><span></span></footer>
     </div>
+    <section id="labels" aria-label="Label maker" hidden>
+      <div class="label-grid">
+        <section class="panel">
+          <form id="label-form">
+            <fieldset>
+              <legend>Product details</legend>
+              <p id="label-source" class="status" role="status"></p>
+              <div class="fields">
+                <label class="wide">Product name<input placeholder="Type a product name or item code" name="name" list="products" autocomplete="off" required><datalist id="products"></datalist></label>
+                <label class="wide">Hindi name<input name="hindiName" lang="hi"></label>
+                <label>Item code<input name="itemCode" required autocomplete="off" maxlength="48"></label>
+                <label>Nutrition ID<input name="nutritionId" list="nutrition-ids" autocomplete="off"><datalist id="nutrition-ids"></datalist></label>
+                <label>Net quantity<input name="weight" placeholder="500 g, 100 ml or 8 pcs" required></label>
+                <label>MRP (₹)<input name="price" type="number" min="0" step="0.01" required></label>
+              </div>
+            </fieldset>
+            <fieldset>
+              <legend>Batch and registration</legend>
+              <div class="fields">
+                <label class="wide">Label date format<select name="dateFormat"><option value="dd-mm-yyyy">DD/MM/YYYY</option><option value="mm-yy">MM/YY</option></select></label>
+                <label>Batch number<input name="batch" required autocomplete="off" placeholder="Enter batch number"></label>
+                <label>Manufacture date<input name="manufactured" type="date" required></label>
+                <label>Use-by date<input name="useBy" type="date" required></label>
+                <label>FSSAI licence number<input name="fssai" inputmode="numeric" pattern="[0-9]{14}" title="Enter 14 digits" value="11524078000275" required></label>
+                <label class="wide">UDYAM number<input name="udyam" value="UDYAM-MH-20-0007607" required></label>
+              </div>
+            </fieldset>
+            <details class="seller-settings">
+              <summary>Marketer details</summary>
+              <div class="fields">
+                <label class="wide">Business name<input name="seller" value="Kalyan Enterprises"></label>
+                <label class="wide">Address<textarea name="address" rows="2">Shop no. 2, Plot no. 296, Gokulpeth, Nagpur - 440010, Maharashtra, INDIA.</textarea></label>
+                <label>Email<input name="email" type="email" value="kalyanent20@gmail.com"></label>
+                <label>Customer care number<input name="phone" type="tel" value="9028838587"></label>
+                <label class="wide">Additional label text<textarea name="note" rows="5">Percent Daily Values are based on a 2,000 calorie diet.
+  Your daily values may be higher or lower depending on your calories need.
+  NON STANDARD SIZE UNDER THE LEGAL METROLOGY (PACKED COMMODITIES) RULES, 2011*</textarea></label>
+              </div>
+            </details>
+          </form>
+        </section>
+        <section class="panel preview-panel" aria-labelledby="preview-heading">
+          <div class="panel-title"><h2 id="preview-heading">Label preview</h2><span id="label-dimensions"></span></div>
+          <div id="preview-surface"><article id="preview" class="label"></article></div>
+          <div class="fields print-settings">
+            <label>Width (mm)<input form="label-form" name="width" type="number" min="30" max="150" step="0.1" value="76" required></label>
+            <label>Height (mm)<input form="label-form" name="height" type="number" min="35" max="200" step="0.1" value="102" required></label>
+            <label>Copies<input form="label-form" name="copies" type="number" min="1" max="100" value="1" required></label>
+          </div>
+          <div class="label-actions">
+            <button type="submit" class="control primary" form="label-form"><i data-icon="Printer"></i>Print labels</button>
+            <button type="button" class="control" data-label-export="pdf"><i data-icon="Download"></i>Export PDF</button>
+            <button type="button" class="control" data-label-export="png"><i data-icon="Download"></i>Export PNG</button>
+          </div>
+          <p class="hint">Choose your Bluetooth printer in the print dialog. Match the paper size to your label stock and use 100% scale.</p>
+          <p id="label-status" class="status" role="status"></p>
+          <div id="export-result" class="label-actions" hidden>
+            <a id="export-download" class="control"></a>
+            <button id="export-share" class="control" type="button" hidden>Share file</button>
+          </div>
+        </section>
+      </div>
+      <details class="panel label-catalog">
+        <summary>Catalog settings</summary>
+        <p class="hint">Load a product or nutrition CSV for this session. Files stay on this device.</p>
+        <div class="fields">
+          <label>Product catalog<input type="file" accept=".csv,text/csv" data-source="products"></label>
+          <label>Nutrition table<input type="file" accept=".csv,text/csv" data-source="nutrition"></label>
+        </div>
+        <button class="control" id="label-reload"><i data-icon="RefreshCw"></i>Use Google Sheets data</button>
+        <p id="catalog-message" role="status" class="status"></p>
+      </details>
+    </section>
   </main>
+  <section id="print-output" aria-hidden="true"></section>
 
   <dialog id="calendar" aria-labelledby="date-heading">
     <form id="date-form">

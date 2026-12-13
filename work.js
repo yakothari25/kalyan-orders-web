@@ -29,7 +29,7 @@ export async function saveLocal(payload) {
   return result;
 }
 
-export function createWork({ state, esc, icon, pretty, thumb, resetTable, adopt, details, hosted }) {
+export function createWork({ state, esc, icon, pretty, thumb, resetTable, adopt, details, hosted, openLabels }) {
   const chosen = new Map();
   const dialog = $('#editor'), form = $('#work-form');
   let db, filter = '', worker = '', messageTimer, saving = false;
@@ -69,7 +69,6 @@ export function createWork({ state, esc, icon, pretty, thumb, resetTable, adopt,
     $('#new-order').disabled = !available();
     $('#new-order').title = available() ? 'Add order' : 'Reconnect to Google Sheets to add an order';
     $('#export').classList.toggle('primary', $('#new-order').hidden);
-    $('#main').dataset.page = state.page;
     $('#query').placeholder = jobs ? 'Product, ID or worker' : 'Search product or ID';
     $('#query').setAttribute('aria-label', $('#query').placeholder);
     $('footer span').textContent = jobs ? 'Select jobs to assign workers in bulk. Open a job to see its history.'
@@ -397,8 +396,11 @@ export function createWork({ state, esc, icon, pretty, thumb, resetTable, adopt,
     drawTeam();
     if (single) {
       history(db.work.get(row.key),true);
-      form.querySelector('.detail-intro').insertAdjacentHTML('beforeend','<button class="text-link line-details" type="button">Line details</button>');
+      form.querySelector('.detail-intro').insertAdjacentHTML('afterend',
+        '<div class="job-links"><button class="text-link line-details" type="button">Line details</button>' +
+        '<button class="text-link make-label" type="button">' + icon('Barcode') + ' Make label</button></div>');
       form.querySelector('.line-details').onclick = () => { if (!saving) { dialog.close(); details(row); } };
+      form.querySelector('.make-label').onclick = () => { if (!saving) { dialog.close(); openLabels(row); } };
     }
     else $('#history').innerHTML = '';
     show(title, () => {
@@ -439,6 +441,12 @@ export function createWork({ state, esc, icon, pretty, thumb, resetTable, adopt,
   function extendDetails(item, product) {
     const stock = lookup(item);
     const body = $('#detail-body');
+    body.querySelector('.detail-intro').insertAdjacentHTML('beforeend',
+      '<button type="button" class="text-link make-label">' + icon('Barcode') + ' Make label</button>');
+    body.querySelector('.make-label').onclick = () => {
+      $('#details').close();
+      openLabels(product ? {id:item.id,name:item.name} : item);
+    };
     body.insertAdjacentHTML('beforeend', `<div class="record-actions">
       ${!product ? `<button class="control primary" id="job-edit">${icon('ClipboardList')} Assign / update</button>` : ''}
       <button class="control" id="stock-edit">${icon('Boxes')} ${stock ? 'Update stock' : 'Report shortage'}</button></div>`);

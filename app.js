@@ -1,6 +1,7 @@
 import { shift, span, summarize, series, between, needsReview, productKey, asCSV } from './model.js';
 import { money, number, dayLabel, sparkline, renderChart } from './charts.js';
 import { createWork, jobColumns, stockColumns } from './work.js';
+import { createLabels } from './labels.js';
 
 const $ = selector => document.querySelector(selector);
 const $$ = selector => [...document.querySelectorAll(selector)];
@@ -42,7 +43,7 @@ function thumb(name) {
   return `<span aria-hidden="true" class="thumb" style="background-position:${(tile%4)*100/3}% ${Math.floor(tile/4)*100/3}%"></span>`;
 }
 
-const navPage = () => ['orders', 'products', 'stock'].includes(location.hash.slice(1)) ? location.hash.slice(1) : 'overview';
+const navPage = () => ['orders', 'products', 'stock', 'labels'].includes(location.hash.slice(1)) ? location.hash.slice(1) : 'overview';
 const defaultSort = page => ({products:'units',stock:'version'})[page] || 'time';
 const emptyFilters = () => ({ min: null, max: null, review: false, product: null });
 const state = {
@@ -51,7 +52,13 @@ const state = {
   sort: defaultSort(navPage()), direction: -1, filters: emptyFilters()
 };
 const hosted = document.querySelector('meta[name="kalyan-pages"]') ? await import('./hosted.js') : null;
-const work = createWork({ state, esc, icon, pretty, thumb, resetTable, adopt, details, hosted });
+const work = createWork({ state, esc, icon, pretty, thumb, resetTable, adopt, details, hosted, openLabels });
+const labels = createLabels(async () => {
+  if (hosted) return hosted.labels();
+  const response = await fetch('/api/labels',{cache:'no-store'});
+  if (!response.ok) throw new Error('Label data unavailable');
+  return response.json();
+});
 const pageSize = 12;
 const metrics = [
   ['value','Order value','IndianRupee','#0b9c6e','#e1f7ee'],
@@ -100,8 +107,9 @@ function showMessage() {
   const lines = [];
   if (state.data?.offline) lines.push('Google Sheets is unavailable. Showing the last successful sync from ' + new Date(state.data.synced).toLocaleString('en-IN') + '.');
   if (state.data?.warning) lines.push(esc(state.data.warning));
-  if (state.page !== 'stock' && state.data?.invalidDates.length) lines.push('Skipped rows with invalid dates (' + state.data.invalidDates.join(', ') + ').');
-  const n = state.page !== 'stock' && state.summary?.issues;
+  const showOrders = !['stock','labels'].includes(state.page);
+  if (showOrders && state.data?.invalidDates.length) lines.push('Skipped rows with invalid dates (' + state.data.invalidDates.join(', ') + ').');
+  const n = showOrders && state.summary?.issues;
   if (n) lines.push(`${n} order ${n === 1 ? 'line needs' : 'lines need'} review. Order value includes only lines with a quantity and a nonzero price. ${state.page === 'orders' && state.filters.review ? '' : '<button id="review-items">Review lines</button>'}`);
   $('#message').innerHTML = lines.join('<br>');
   $('#message').hidden = !lines.length;
@@ -113,8 +121,17 @@ function render() {
   $('#period').textContent = periodLabel(from, to);
   $$('[data-days]').forEach(button => button.setAttribute('aria-pressed', state.preset === +button.dataset.days));
   $$('nav a').forEach(a => a.hash === '#' + page ? a.setAttribute('aria-current','page') : a.removeAttribute('aria-current'));
-  $('#main h1').textContent = { overview: 'Daily orders', orders: 'Orders', products: 'Products', stock:'Stock & restocking' }[page];
+  $('#main h1').textContent = { overview: 'Daily orders', orders: 'Orders', products: 'Products', stock:'Stock & restocking', labels:'Product labels' }[page];
   document.title = $('#main h1').textContent + ' · Kalyan';
+  $('#labels').hidden = page !== 'labels';
+  $('.toolbar').hidden = $('#dashboard').hidden = page === 'labels';
+  $('#main').dataset.page = page;
+  if (page === 'labels') {
+    showMessage();
+    labels.open(data.catalog,state.labelItem);
+    state.labelItem = null;
+    return;
+  }
   $('#table-label').textContent = { overview: 'Recent orders', orders: 'Order jobs', products: 'Product summary', stock:'Stock register' }[page];
   $('#summary').hidden = page !== 'overview';
   state.selected = between(data.rows, from, to);
@@ -264,6 +281,11 @@ function changePage(filters = {}) {
 function openOrders(filters) {
   if (state.page !== 'orders') history.pushState(null, '', '#orders');
   changePage(filters);
+}
+function openLabels(item) {
+  state.labelItem = item;
+  history.pushState(null, '', '#labels');
+  changePage();
 }
 window.addEventListener('hashchange', () => changePage());
 $$('nav a, .brand').forEach(a => a.onclick = e => {

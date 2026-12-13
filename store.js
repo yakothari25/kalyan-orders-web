@@ -1,4 +1,5 @@
 import { normalize, orderCatalog } from './model.js';
+import { readLabelSheets } from './label.js';
 import { decode, saveToSheet, schema, WorkError } from './workflow.js';
 
 // The build includes a digest, never the spreadsheet URL or the account used on the local PC.
@@ -83,5 +84,14 @@ export function connectSheet(id, orderDigest, getToken, denied, http = fetch) {
       throw new Error('Could not confirm this save. Refresh and check the history before trying again.');
     }
   }
-  return {read:async()=>(await readAll()).data, save, link:()=>link};
+  async function labels() {
+    const {sheets} = await request('?fields=sheets(properties(title,gridProperties(rowCount)))');
+    return readLabelSheets(sheets, async ranges => {
+      const query = new URLSearchParams({valueRenderOption:'FORMATTED_VALUE'});
+      for (const range of ranges) query.append('ranges',range);
+      const result = await request('/values:batchGet?' + query);
+      return result.valueRanges.map(r => r.values || []);
+    });
+  }
+  return {read:async()=>(await readAll()).data, labels, save, link:()=>link};
 }
