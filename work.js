@@ -1,5 +1,5 @@
 import { attachWork, names, normalized, stages, restock, stockKey } from './work-model.js';
-import { number, dayLabel } from './charts.js';
+import { money, number, dayLabel } from './charts.js';
 
 const $ = selector => document.querySelector(selector);
 const dateTime = version => new Date(version.slice(0,24)).toLocaleString('en-IN', {
@@ -65,6 +65,10 @@ export function createWork({ state, esc, icon, pretty, thumb, resetTable, adopt,
     $('.ranges').hidden = $('#dates').hidden = stock;
     $('#new-stock').hidden = !stock;
     $('#new-stock').disabled = !available();
+    $('#new-order').hidden = !(jobs || state.page === 'overview');
+    $('#new-order').disabled = !available();
+    $('#new-order').title = available() ? 'Add order' : 'Reconnect to Google Sheets to add an order';
+    $('#export').classList.toggle('primary', $('#new-order').hidden);
     $('#main').dataset.page = state.page;
     $('#query').placeholder = jobs ? 'Product, ID or worker' : 'Search product or ID';
     $('#query').setAttribute('aria-label', $('#query').placeholder);
@@ -155,6 +159,7 @@ export function createWork({ state, esc, icon, pretty, thumb, resetTable, adopt,
   };
   $('#worker').onchange = e => { worker = e.target.value; clear(); resetTable(); };
   $('#new-stock').onclick = () => editStock();
+  $('#new-order').onclick = addOrder;
 
   function history(events, job) {
     $('#history').innerHTML = `<h3>${job ? 'Assignment & status history' : 'Restock history'}</h3>` +
@@ -176,28 +181,39 @@ export function createWork({ state, esc, icon, pretty, thumb, resetTable, adopt,
     form.querySelector('.cancel-edit').onclick = () => dialog.close();
     form.onsubmit = async e => {
       e.preventDefault();
-      if (saving || !available()) return;
+      if (saving) return;
       const error = form.querySelector('.error'), save = $('#save-work'), previous = save.textContent;
+      if (!available()) {
+        error.textContent = 'Reconnect to Google Sheets to save changes.';
+        error.hidden = false;
+        return;
+      }
       error.hidden = true;
       saving = true;
+      form.inert = true;
       save.disabled = true;
       save.textContent = 'Saving…';
       dialog.querySelector('[data-close]').disabled = true;
       form.querySelector('.cancel-edit').disabled = true;
+      let payload;
       try {
-        const payload = getInput();
-        payload.note = $('#change-note').value.trim();
+        payload = getInput();
+        if ($('#change-note')) payload.note = $('#change-note').value.trim();
         const result = hosted ? await hosted.save(payload) : await saveLocal(payload);
+        const added = payload.kind === 'order' && result.rows.find(r =>
+          r.id === payload.id && r.time === Date.parse(payload.ordered + 'Z'));
         clear();
-        adopt(result);
+        adopt(result,added);
         dialog.close();
-        notice('Saved to Google Sheets');
+        notice(added ? 'Order added · Sheet row ' + added.row : 'Saved to Google Sheets');
       } catch (err) {
-        error.textContent = err instanceof TypeError || err instanceof SyntaxError ? 'Could not confirm the save. Refresh and check the history before trying again.' : err.message;
+        const target = payload?.kind === 'order' ? 'Orders' : 'the history';
+        error.textContent = err instanceof TypeError || err instanceof SyntaxError ? 'Could not confirm the save. Refresh and check ' + target + ' before trying again.' : err.message;
         error.hidden = false;
         error.scrollIntoView({block:'nearest'});
       } finally {
         saving = false;
+        form.inert = false;
         save.textContent = previous;
         save.disabled = !available();
         dialog.querySelector('[data-close]').disabled = false;
@@ -212,6 +228,128 @@ export function createWork({ state, esc, icon, pretty, thumb, resetTable, adopt,
     dialog.scrollTop = 0;
   }
   dialog.oncancel = e => { if (saving) e.preventDefault(); };
+
+  function addOrder() {
+    if (!available()) return;
+    const now = new Date(Date.now() + 330 * 60000).toISOString().slice(0,19);
+    const catalog = state.data.catalog || [];
+    $('#history').replaceChildren();
+    form.innerHTML = `<div class="order-entry">
+      <div class="product-label"><label for="order-product">Product</label>
+        <button type="button" id="order-mode" class="text-link">Enter manually</button></div>
+      <div class="product-search">
+        ${icon('Search')}<input id="order-product" autofocus required autocomplete="off"
+          placeholder="Search by product name or item ID" role="combobox" aria-autocomplete="list"
+          aria-controls="product-options" aria-expanded="false">
+        <div id="product-options" role="listbox" aria-label="Products" hidden></div>
+      </div>
+      <div class="pair" id="manual-product" hidden>
+        <label>Item ID<input id="order-id" maxlength="100" autocomplete="off"></label>
+        <label>Product name<input id="order-name" maxlength="250" autocomplete="off"></label>
+      </div>
+      <p class="hint" id="product-hint" role="status" hidden></p>
+      <div class="pair">
+        <label>Quantity<input id="order-units" type="number" required min="1" step="1" value="1" inputmode="numeric"></label>
+        <label>Unit price (₹)<input id="order-price" type="number" required min="0.01" step="0.01" placeholder="0.00" inputmode="decimal"></label>
+      </div>
+      <div class="order-total">Order total <output for="order-units order-price" id="order-total">—</output></div>
+      <label>Date and time (IST)<input id="order-time" type="datetime-local" required step="1" min="1900-01-01T00:00" value="${now}"></label>
+      <label>Order status<select id="job-stage">${options(stages,stages[0])}</select></label>
+      <label>Workers <span class="muted">(optional)</span><input id="order-workers" autocomplete="off"
+        list="worker-names" placeholder="Type names, separated by commas"></label>
+      <datalist id="worker-names">${options(db.directory)}</datalist>
+      </div>${actions('Save order')}`;
+    const search = $('#order-product'), list = $('#product-options'), hint = $('#product-hint');
+    const units = $('#order-units'), price = $('#order-price'), manual = $('#manual-product');
+    const code = $('#order-id'), name = $('#order-name');
+    let product, results = [], active = -1;
+    function total() {
+      const valid = price.validity.valid && units.validity.valid;
+      $('#order-total').textContent = valid ? money(Math.round(price.valueAsNumber * 100) * units.valueAsNumber / 100) : '—';
+    }
+    units.oninput = price.oninput = total;
+    function closeList() {
+      list.hidden = true;
+      search.setAttribute('aria-expanded','false');
+      search.removeAttribute('aria-activedescendant');
+      active = -1;
+    }
+    function choose(item) {
+      product = item;
+      price.value = item?.price ?? '';
+      total();
+      hint.hidden = !item;
+      if (!item) return;
+      closeList();
+      search.value = item.name;
+      const stock = lookup(item);
+      hint.textContent = 'Item ID · ' + item.id + (stock && stock.status !== 'Restocked' ? ' · ' + stock.status : '');
+      units.focus();
+      units.select();
+    }
+    function suggest() {
+      const query = normalized(search.value);
+      const words = query.split(' ');
+      const matches = catalog.filter(p => {
+        const text = normalized(p.id + ' ' + p.name + ' ' + pretty(p.name));
+        return words.every(w => text.includes(w));
+      });
+      const exact = matches.find(p => normalized(p.id) === query);
+      results = (exact ? [exact,...matches.filter(p => p !== exact)] : matches).slice(0,30);
+      closeList();
+      list.innerHTML = results.map((p,i) => `<div id="order-choice-${i}" role="option" data-index="${i}" aria-selected="false">
+        ${thumb(p.name)}<div>${esc(pretty(p.name))}<small>Item ID · ${esc(p.id)}</small></div>
+        <b>${p.price ? money(p.price) : '—'}</b></div>`).join('') ||
+        '<p class="hint">No matches. Try another name or enter the product manually.</p>';
+      list.scrollTop = 0;
+      list.hidden = false;
+      search.setAttribute('aria-expanded','true');
+    }
+    search.oninput = () => { choose(null); suggest(); };
+    search.onclick = () => { if (product) search.select(); else suggest(); };
+    search.onblur = closeList;
+    list.onmousedown = e => e.preventDefault();
+    list.onclick = e => {
+      const option = e.target.closest('[role="option"]');
+      if (option) choose(results[+option.dataset.index]);
+    };
+    search.onkeydown = e => {
+      if (e.isComposing) return;
+      if (e.key === 'Escape' && !list.hidden) { e.preventDefault(); closeList(); }
+      if (e.key === 'Enter' && !list.hidden) {
+        e.preventDefault();
+        if (results.length) choose(results[Math.max(0,active)]);
+      }
+      if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+      e.preventDefault();
+      if (list.hidden) suggest();
+      if (!results.length) return;
+      if (active >= 0) list.children[active].setAttribute('aria-selected','false');
+      active = e.key === 'ArrowDown' ? (active + 1) % results.length : active <= 0 ? results.length - 1 : active - 1;
+      const option = list.children[active];
+      option.setAttribute('aria-selected','true');
+      search.setAttribute('aria-activedescendant',option.id);
+      option.scrollIntoView({block:'nearest'});
+    };
+    $('#order-mode').onclick = e => {
+      const entering = manual.hidden;
+      manual.hidden = search.required = !entering;
+      $('.product-search').hidden = code.required = name.required = entering;
+      e.currentTarget.textContent = entering ? 'Search catalog' : 'Enter manually';
+      e.currentTarget.previousElementSibling.htmlFor = entering ? 'order-id' : 'order-product';
+      choose(null);
+      search.value = '';
+      (entering ? code : search).focus();
+    };
+    show('Add order', () => {
+      const item = manual.hidden ? product : {id:code.value.trim().replace(/\s+/g,' '),name:name.value.trim()};
+      if (!item) throw new Error('Choose a product from the list or enter it manually.');
+      const ordered = $('#order-time').value;
+      return {kind:'order', id:item.id, name:item.name, units:units.valueAsNumber, price:price.valueAsNumber,
+        ordered:ordered.length === 16 ? ordered + ':00' : ordered, status:$('#job-stage').value,
+        workers:names($('#order-workers').value.split(/[,;]/))};
+    });
+  }
 
   function editJobs(items) {
     if (!items.length) return;

@@ -57,6 +57,33 @@ td.assignees, td.stock-note { padding-block:10px; }
 #editor .hint { font-size:12px; margin-top:6px; }
 #editor .error { padding:10px; color:#a23a32; background:#fff0ec; border-radius:8px; font-size:13px; margin-top:10px; }
 #editor .actions { margin-top:16px; }
+#main tr.just-added { background:var(--mint); box-shadow:inset 3px 0 var(--green); }
+#editor .product-label { display:flex; align-items:center; justify-content:space-between; gap:10px; }
+#editor .product-label label { margin:0; }
+#editor .product-label button { font-size:13px; }
+.product-search { position:relative; }
+.product-search > .icon { position:absolute; left:12px; top:12px; color:var(--muted); }
+#editor #order-product { padding-left:38px; }
+#editor .order-entry .pair label { margin-bottom:0; }
+#editor #manual-product label { margin-top:6px; }
+#manual-product label:last-child { flex:2; }
+#editor #product-hint { color:var(--green); overflow-wrap:anywhere; }
+#product-options {
+  position:absolute; top:calc(100% + 5px); left:0; right:0; z-index:1; padding:4px; overflow:auto;
+  max-height:min(265px,40dvh); background:white; border:1px solid var(--edge); border-radius:10px;
+  box-shadow:0 10px 24px #132b211a; overscroll-behavior:contain;
+}
+#product-options [role=option] { display:flex; gap:10px; align-items:center; cursor:pointer; padding:8px 10px; border-radius:6px; font-size:13.5px; font-weight:550; }
+#product-options [role=option]:hover, #product-options [aria-selected=true] { background:var(--mint); }
+#product-options .thumb { height:36px; width:36px; }
+#product-options [role=option] div { overflow-wrap:anywhere; }
+#product-options small { display:block; font-size:12px; color:var(--muted); font-weight:400; }
+#product-options b { margin-left:auto; font-weight:600; }
+#editor #product-options .hint { margin:0; padding:10px; }
+.order-total { margin-top:16px; padding:11px 14px; display:flex; align-items:center; justify-content:space-between; gap:12px;
+  background:var(--mint); color:#0a664a; border-radius:9px; font-weight:600; }
+#order-total { font-size:19px; font-weight:680; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+#editor .order-entry + .error + .actions { margin-top:22px; }
 #editor .add-worker { display:flex; align-items:center; gap:8px; }
 #editor #worker-name { margin-top:0; }
 #team, #suggested { display:flex; flex-wrap:wrap; gap:6px; }
@@ -79,6 +106,8 @@ td.assignees, td.stock-note { padding-block:10px; }
 #history p { color:#50625b; white-space:pre-line; }
 #notice { position:fixed; bottom:24px; left:50%; transform:translateX(-50%); z-index:10; border-radius:10px; background:#123a2b; color:white; padding:13px 20px; box-shadow:0 4px 16px #122e2330; width:max-content; max-width:90vw; text-align:center; }
 @media (max-width:1100px) {
+  .toolbar:has(#new-order:not([hidden])) #export span { display:none; }
+  .toolbar:has(#new-order:not([hidden])) #export { padding:0; width:41px; }
   .header-content { gap:24px; }
   nav { gap:18px; }
   #main[data-page="orders"] .table-tools { flex-wrap:wrap; }
@@ -86,6 +115,9 @@ td.assignees, td.stock-note { padding-block:10px; }
   .stock-note, .job-value { display:none; }
 }
 @media (max-width:900px) {
+  .title-row:has(#new-order:not([hidden])) { flex-wrap:wrap; }
+  .toolbar:has(#new-order:not([hidden])) { width:100%; }
+  .toolbar:has(#new-order:not([hidden])) .ranges { margin-right:auto; }
   .assignees { display:none; }
   .compact-workers { display:block; max-width:31vw; white-space:normal; overflow-wrap:anywhere; }
   #main[data-page="orders"] .product-name { max-width:34vw; }
@@ -94,6 +126,13 @@ td.assignees, td.stock-note { padding-block:10px; }
   .last-update { display:none; }
 }
 @media(max-width:620px) {
+  .toolbar:has(#new-order:not([hidden])) #export { right:114px; width:36px; }
+  #new-order { position:absolute; right:0; top:22px; width:106px; height:36px; }
+  #editor .order-entry .pair { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); }
+  #editor .order-entry .pair label { min-width:0; }
+  #editor #manual-product { grid-template-columns:1fr; }
+  #editor .order-entry input, #editor .order-entry select { font-size:16px; }
+  #editor #order-time { min-width:0; max-width:100%; }
   nav { gap:0; }
   nav a { gap:4px; font-size:13px; }
   #main[data-page="stock"] .title-row { flex-wrap:wrap; gap:14px; }
@@ -124,4 +163,8 @@ td.assignees, td.stock-note { padding-block:10px; }
 @media(max-width:445px) {
   nav a .icon { display:none; }
   #main[data-page="stock"] .stock-name .thumb { display:none; }
+}
+@media(max-width:350px) {
+  .title-row:has(#new-order:not([hidden])) h1 { font-size:22px; }
+  #editor #order-product { font-size:14px; }
 }

@@ -1,4 +1,5 @@
-import { attachWork, names, restock, stages, stockKey } from './work-model.js';
+import { attachWork, jobKey, names, restock, stages, stockKey } from './work-model.js';
+import { DAY } from './model.js';
 
 export const schema = {
   jobs: {
@@ -108,4 +109,66 @@ export function prepare(data, input) {
   }
   check(updates.length, 'Choose workers, change a status or add a note.');
   return updates;
+}
+
+function prepareOrder(data, input) {
+  const id = field(input.id, 100, 'the item ID').replace(/\s+/g,' ');
+  const name = field(input.name, 250, 'the product name').replace(/\s+/g,' ');
+  check(id && name && name !== '0', 'Enter an item ID and product name.');
+  const product = data.catalog?.find(item => item.id === id);
+  check(!product || product.name === name, 'This ID belongs to another product. Choose it from the product list.', 409);
+  const {units, price, ordered} = input;
+  check(Number.isSafeInteger(units) && units > 0, 'Enter a positive whole quantity.');
+  check(Number.isFinite(price) && price > 0 && Math.round(price * 100) / 100 === price &&
+    Number.isSafeInteger(Math.round(price * 100) * units), 'Enter a positive unit price with up to two decimal places.');
+  check(typeof ordered === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d$/.test(ordered), 'Enter the order date and time.');
+  const time = Date.parse(ordered + 'Z');
+  check(Number.isFinite(time) && time >= Date.UTC(1900,0,1) && time < Date.UTC(9999,11,31) &&
+    new Date(time).toISOString().slice(0,19) === ordered, 'Enter a valid order date and time.');
+  const row = {id, name, units, price, time};
+  const key = jobKey(row);
+  check(!data.rows.some(r => jobKey(r) === key) && !data.jobs.some(e => e.key === key),
+    'An order already exists for this item and time. Check Orders before adding another.', 409);
+  // Use the normal assignment validation and a fresh history key, even when unassigned.
+  const events = prepare({...data,rows:[row]}, {
+    kind:'jobs', items:[{key,version:''}], status:input.status ?? stages[0],
+    mode:input.workers?.length ? 'replace' : 'clear', workers:input.workers, note:input.note
+  });
+  return {row, events};
+}
+
+function orderRequest(sheetId, row) {
+  const cell = value => ({userEnteredValue:typeof value === 'number' ? {numberValue:value} : {stringValue:value}});
+  const date = cell(row.time / DAY + 25569);
+  date.userEnteredFormat = {numberFormat:{type:'DATE_TIME',pattern:'dd/mm/yyyy hh:mm:ss'}};
+  // Match the source's numeric item codes without dropping meaningful leading zeroes.
+  const code = /^(0|[1-9]\d{0,14})$/.test(row.id) ? Number(row.id) : row.id;
+  const values = [date, ...[code, row.name, row.units, row.price, 'DataValidation'].map(cell)];
+  return {appendCells:{sheetId, rows:[{values}], fields:'userEnteredValue,userEnteredFormat.numberFormat'}};
+}
+
+export function historyRequest(table, kind, events) {
+  return {appendCells:{...table, rows:events.map(event => toCells(kind,event)), fields:'userEnteredValue'}};
+}
+
+// Both transports re-read before writing. An order and its initial job history
+// are committed together, then checked by key and version without retrying a POST.
+export async function saveToSheet(input, read, send) {
+  const {data, tables} = await read();
+  const adding = input?.kind === 'order';
+  const {row, events} = adding ? prepareOrder(data,input) : {events:prepare(data,input)};
+  const kind = adding ? 'jobs' : input.kind;
+  const requests = [historyRequest(tables[kind],kind,events)];
+  if (adding) requests.unshift(orderRequest(tables.order.sheetId,row));
+  await send(requests);
+  const confirmed = (await read()).data;
+  const versions = new Set(confirmed[kind].map(e => e.version));
+  if (!events.every(e => versions.has(e.version))) throw new Error('Unconfirmed update');
+  if (adding) {
+    const matches = confirmed.rows.filter(r => jobKey(r) === events[0].key);
+    if (matches.length !== 1 || !['name','units','price'].every(k => matches[0][k] === row[k])) {
+      throw new Error('Unconfirmed order');
+    }
+  }
+  return confirmed;
 }

@@ -417,7 +417,7 @@ async function load(force = false) {
   adopt(fresh || { ...state.data, offline: true });
 }
 
-function adopt(data) {
+function adopt(data, added) {
   state.data = data;
   work.attach(data);
   const { offline, synced } = state.data;
@@ -427,6 +427,20 @@ function adopt(data) {
   $('#sync').classList.toggle('offline', Boolean(offline));
   $('#loading').hidden = true;
   $('#dashboard').hidden = false;
+  if (added) {
+    const day = added.day;
+    if (day < state.from || day > state.to) Object.assign(state,{from:day,to:day,preset:day === today() ? 1 : 0});
+    openOrders();
+    const index = state.filtered.indexOf(added);
+    if (index >= pageSize) {
+      state.pageNo = 1 + Math.floor(index / pageSize);
+      renderTable();
+    }
+    const row = $('tbody tr[data-index="' + index + '"]');
+    row?.classList.add('just-added');
+    row?.scrollIntoView({block:'nearest'});
+    return;
+  }
   const anchor = state.preset === 1 ? today() : state.data.rows[0]?.day || today();
   if (state.preset && state.to !== anchor) quick(state.preset);
   else render();

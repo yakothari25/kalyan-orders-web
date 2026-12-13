@@ -1,5 +1,5 @@
-import { normalize } from './model.js';
-import { decode, prepare, schema, toCells, WorkError } from './workflow.js';
+import { normalize, orderCatalog } from './model.js';
+import { decode, saveToSheet, schema, WorkError } from './workflow.js';
 
 // The build includes a digest, never the spreadsheet URL or the account used on the local PC.
 export async function matchSheet(text, digest) {
@@ -51,7 +51,7 @@ export function connectSheet(id, orderDigest, getToken, denied, http = fetch) {
     const query = new URLSearchParams({valueRenderOption:'UNFORMATTED_VALUE'});
     const add = (tab, address) => query.append('ranges',"'" + tab.properties.title.replaceAll("'","''") + "'!" + address + tab.properties.gridProperties.rowCount);
     add(source,'A2:E');
-    const tables = {};
+    const tables = {order:{sheetId:source.properties.sheetId}};
     for (const [kind, spec] of Object.entries(schema)) {
       const tab = sheets.find(t=> t.properties.title === spec.title);
       const found = tab?.tables?.find(t=>t.name === spec.table);
@@ -59,26 +59,27 @@ export function connectSheet(id, orderDigest, getToken, denied, http = fetch) {
       tables[kind] = {sheetId:tab.properties.sheetId,tableId:found.tableId};
       add(tab,kind === 'jobs' ? 'A1:J' : 'A1:H');
     }
+    const master = sheets.find(t => t.properties.title === 'MasterName');
+    if (master) add(master,'A1:E');
     const result = await request('/values:batchGet?' + query);
-    const [raw,jobs,stock] = result.valueRanges.map(r=>r.values || []);
+    const [raw,jobs,stock,products] = result.valueRanges.map(r=>r.values || []);
     const data = normalize(raw);
+    data.catalog = orderCatalog(data.rows,products);
     if (data.invalidDates.length && !data.rows.length) throw new Error('The order dates could not be read.');
     link = 'https://docs.google.com/spreadsheets/d/' + id + '/edit#gid=' + Number(source.properties.sheetId);
     return {tables, data:{...data,jobs:decode('jobs',jobs),stock:decode('stock',stock),synced:new Date().toISOString()}};
   }
 
   async function save(input) {
-    const {data,tables} = await readAll();
-    const events = prepare(data,input);
-    const rows = events.map(event => toCells(input.kind,event));
+    let sent = false;
     try {
-      await request(':batchUpdate',{requests:[{appendCells:{...tables[input.kind],rows,fields:'userEnteredValue'}}]});
-      const confirmed = (await readAll()).data;
-      const ids = new Set(confirmed[input.kind].map(event=>event.version));
-      if (!events.every(event=>ids.has(event.version))) throw new Error('Unconfirmed');
-      return confirmed;
+      return await saveToSheet(input, readAll, requests => {
+        sent = true;
+        return request(':batchUpdate',{requests});
+      });
     } catch (err) {
-      if (err instanceof WorkError || err.message.startsWith('Google denied')) throw err;
+      if (!sent || err instanceof WorkError || err.message.startsWith('Google denied')) throw err;
+      if (input.kind === 'order') throw new Error('Could not confirm this order. Refresh and check Orders before trying again.');
       throw new Error('Could not confirm this save. Refresh and check the history before trying again.');
     }
   }

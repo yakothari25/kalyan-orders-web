@@ -24,6 +24,27 @@ function number(raw) {
   return value && Number.isFinite(Number(value)) ? Number(value) : null;
 }
 
+// MasterName supplies the current name and MRP. Keep previously ordered items
+// searchable even if the catalog is absent or a product was discontinued.
+export function orderCatalog(rows, master = []) {
+  const byId = new Map();
+  for (const {id, name, price, inferred} of rows) {
+    if (!id || (inferred && name === 'Unnamed product')) continue;
+    const item = byId.get(id);
+    if (!item) byId.set(id, {id, name, price:price > 0 ? price : null});
+    else if (!item.price && price > 0) item.price = price;
+  }
+  const header = master[0]?.map(v => clean(v).toLowerCase());
+  if (header?.[0] === 'itemcode' && header[1] === 'name' && header[4] === 'defaultmrp') {
+    for (const [code, label,,, mrp] of master.slice(1)) {
+      const id = clean(code), name = clean(label), price = number(mrp);
+      if (!id || !name || name === '0') continue;
+      byId.set(id, {id, name, price:price > 0 ? price : byId.get(id)?.price ?? null});
+    }
+  }
+  return [...byId.values()];
+}
+
 export function normalize(values) {
   const rows = [], names = new Map(), invalidDates = [];
   values.forEach((cells, index) => {
