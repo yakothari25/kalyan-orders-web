@@ -35,6 +35,20 @@ header { background: white; border-bottom: 1px solid var(--edge); }
 .header-content, .brand, nav, nav a, .connection, .sync, .source, .title-row, .toolbar, .ranges, .panel-title, .table-tools, .table-controls, .search, .pages, .pagination, .actions, .pair, .text-link, footer, .presets, .checkbox { display: flex; align-items: center; }
 .header-content { height: 74px; gap: clamp(44px, 5vw, 88px); }
 .brand { gap: 9px; font-size: 25px; letter-spacing: -1px; font-weight: 720; color: #122a21; }
+.brand-group, .signin-heading { display: flex; align-items: center; gap: 10px; }
+.signin-heading { flex-wrap: wrap; row-gap: 0; }
+.app-version {
+  display: inline-block; white-space: nowrap; color: #17674e; background: #e9f6ef;
+  border: 1px solid #cee9dd; border-radius: 6px; padding: 3px 7px;
+  font-size: 12px; line-height: 1.2; font-weight: 600; font-variant-numeric: tabular-nums;
+}
+@media (min-width:821px) and (max-width:1250px), (max-width:460px) {
+  .brand-group { position: relative; padding-bottom: 10px; }
+  .brand-group .app-version { position: absolute; left: 46px; bottom: 0; background: none; border: none; padding: 0; font-size: 11px; }
+}
+@media (max-width:460px) {
+  .brand-group .app-version { left: 36px; }
+}
 nav { gap: clamp(24px, 2.65vw, 46px); height: 100%; }
 nav a { position: relative; height: 100%; gap: 9px; font-size: 14.5px; color: #606b68; font-weight: 550; }
 nav a[aria-current] { color: var(--green); font-weight: 640; }
