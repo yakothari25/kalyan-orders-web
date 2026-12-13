@@ -19,6 +19,16 @@ export const stockColumns = [
   ['version','Last updated','last-update'], ['note','Latest note','stock-note']
 ];
 
+export async function saveLocal(payload) {
+  const headers = {'Content-Type':'application/json'};
+  const windowId = $('meta[name="kalyan-window"]')?.content;
+  if (windowId) headers['X-Kalyan-Window'] = windowId;
+  const response = await fetch('/api/work', {method:'POST',headers,body:JSON.stringify(payload)});
+  const result = await response.json();
+  if (!response.ok) throw new Error(result.error || 'Check your update and try again.');
+  return result;
+}
+
 export function createWork({ state, esc, icon, pretty, thumb, resetTable, adopt, details, hosted }) {
   const chosen = new Map();
   const dialog = $('#editor'), form = $('#work-form');
@@ -177,13 +187,7 @@ export function createWork({ state, esc, icon, pretty, thumb, resetTable, adopt,
       try {
         const payload = getInput();
         payload.note = $('#change-note').value.trim();
-        let result;
-        if (hosted) result = await hosted.save(payload);
-        else {
-          const response = await fetch('/api/work', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload) });
-          result = await response.json();
-          if (!response.ok) throw new Error(result.error || 'Check your update and try again.');
-        }
+        const result = hosted ? await hosted.save(payload) : await saveLocal(payload);
         clear();
         adopt(result);
         dialog.close();
