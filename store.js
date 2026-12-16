@@ -1,5 +1,6 @@
 import { normalize, orderCatalog } from './model.js';
 import { readLabelSheets } from './label.js';
+import { barcodeQueue } from './barcode.js';
 import { printHistoryStore } from './label-history.js';
 import { decode, saveToSheet, schema, WorkError } from './workflow.js';
 
@@ -72,17 +73,19 @@ export function connectSheet(id, orderDigest, getToken, denied, http = fetch) {
     return {tables, data:{...data,jobs:decode('jobs',jobs),stock:decode('stock',stock),synced:new Date().toISOString()}};
   }
 
-  const history = printHistoryStore(
+  const sheetAccess = [
     async()=> (await request('?fields=sheets(properties(sheetId,title,gridProperties(rowCount)))')).sheets,
-    async ranges=>{
-      const query = new URLSearchParams({valueRenderOption:'UNFORMATTED_VALUE'});
+    async (ranges,valueRenderOption='UNFORMATTED_VALUE')=>{
+      const query = new URLSearchParams({valueRenderOption});
       for (const range of ranges) query.append('ranges',range);
       return (await request('/values:batchGet?'+query)).valueRanges.map(r=>r.values || []);
     },
     requests=>request(':batchUpdate',{requests})
-  );
+  ];
+  const history = printHistoryStore(...sheetAccess);
+  const queue = barcodeQueue(...sheetAccess);
   async function save(input) {
-    if (input.kind === 'label-print') return history.confirm(input.record);
+    if (input.kind === 'label-print') return history.confirm(input.record,input.pending,queue);
     let sent = false;
     try {
       return await saveToSheet(input, readAll, requests => {
@@ -104,5 +107,5 @@ export function connectSheet(id, orderDigest, getToken, denied, http = fetch) {
       return result.valueRanges.map(r => r.values || []);
     });
   }
-  return {read:async()=>(await readAll()).data, labels, printHistory:history.list, save, link:()=>link};
+  return {read:async()=>(await readAll()).data, labels, printHistory:history.list, pendingLabels:queue.load, save, link:()=>link};
 }

@@ -29,7 +29,7 @@
       <div class="signin-label">Kalyan <span>/</span> Operations</div>
       <div class="signin-heading">
         <h1>Daily orders</h1>
-        <span class="app-version" title="Dashboard version">v1.3.0</span>
+        <span class="app-version" title="Dashboard version">v1.4.0</span>
       </div>
       <p>View orders, assign work and track restocking with your team.</p>
       <form id="login-form">
@@ -55,7 +55,7 @@
     <div class="shell header-content">
       <div class="brand-group">
         <a class="brand" href="#overview" aria-label="Kalyan overview"><img alt="" width="37" height="37" src="logo.svg">Kalyan</a>
-        <span class="app-version" title="Dashboard version">v1.3.0</span>
+        <span class="app-version" title="Dashboard version">v1.4.0</span>
       </div>
       <nav aria-label="Dashboard">
         <a href="#overview" aria-current="page"><i data-icon="LayoutGrid"></i>Overview</a>
@@ -152,6 +152,13 @@
       <footer><i data-icon="Info"></i><span></span></footer>
     </div>
     <section id="labels" aria-label="Label maker" hidden>
+      <div class="format-tools">
+        <div class="ranges" role="group" aria-label="Label format">
+          <button type="button" id="standard-format" aria-pressed="true">Product label</button>
+          <button type="button" id="barcode-format" aria-pressed="false">3-up barcode</button>
+        </div>
+        <button type="button" class="control" id="open-pending" aria-haspopup="dialog"><i data-icon="Printer"></i>Print pending</button>
+      </div>
       <div class="label-grid">
         <section class="panel">
           <form id="label-form">
@@ -162,12 +169,12 @@
                 <label class="wide">Product name<input placeholder="Type a product name or item code" name="name" list="products" autocomplete="off" required><datalist id="products"></datalist></label>
                 <label class="wide">Hindi name<input name="hindiName" lang="hi"></label>
                 <label>Item code<input name="itemCode" required autocomplete="off" maxlength="48"></label>
-                <label>Nutrition ID<input name="nutritionId" list="nutrition-ids" autocomplete="off"><datalist id="nutrition-ids"></datalist></label>
-                <label>Net quantity<input name="weight" placeholder="500 g, 100 ml or 8 pcs" required></label>
+                <label data-full>Nutrition ID<input name="nutritionId" list="nutrition-ids" autocomplete="off"><datalist id="nutrition-ids"></datalist></label>
+                <label data-full>Net quantity<input name="weight" placeholder="500 g, 100 ml or 8 pcs" required></label>
                 <label>MRP (₹)<input name="price" type="number" min="0" step="0.01" required></label>
               </div>
             </fieldset>
-            <fieldset>
+            <fieldset data-full>
               <legend>Batch and registration</legend>
               <div class="fields">
                 <label class="wide">Label date format<select name="dateFormat"><option value="dd-mm-yyyy">DD/MM/YYYY</option><option value="mm-yy">MM/YY</option></select></label>
@@ -178,7 +185,7 @@
                 <label class="wide">UDYAM number<input name="udyam" value="UDYAM-MH-20-0007607" required></label>
               </div>
             </fieldset>
-            <details class="seller-settings">
+            <details class="seller-settings" data-full>
               <summary>Marketer details</summary>
               <div class="fields">
                 <label class="wide">Business name<input name="seller" value="Kalyan Enterprises"></label>
@@ -191,6 +198,11 @@
               </div>
             </details>
           </form>
+          <div id="barcode-help" hidden>
+            <strong>Three 50 × 25 mm stickers per page</strong>
+            <p>Use 76 × 51 mm stock. Enter the number of individual labels. Any unused spaces on the last sheet stay blank.</p>
+            <button type="button" class="control" data-label-export="single"><i data-icon="Download"></i>Single sticker PNG</button>
+          </div>
         </section>
         <section class="panel preview-panel" aria-labelledby="preview-heading">
           <div class="panel-title"><h2 id="preview-heading">Label preview</h2><span id="label-dimensions"></span></div>
@@ -198,14 +210,14 @@
           <div class="fields print-settings">
             <label>Width (mm)<input form="label-form" name="width" type="number" min="30" max="150" step="0.1" value="76" required></label>
             <label>Height (mm)<input form="label-form" name="height" type="number" min="35" max="200" step="0.1" value="102" required></label>
-            <label>Copies<input form="label-form" name="copies" type="number" min="1" max="100" value="1" required></label>
+            <label><span id="copies-label">Copies</span><input form="label-form" name="copies" type="number" min="1" max="100" value="1" required></label>
           </div>
           <div class="label-actions">
             <button type="submit" class="control primary" form="label-form"><i data-icon="Printer"></i>Print labels</button>
             <button type="button" class="control" data-label-export="pdf"><i data-icon="Download"></i>Export PDF</button>
             <button type="button" class="control" data-label-export="png"><i data-icon="Download"></i>Export PNG</button>
           </div>
-          <p class="hint">Choose your Bluetooth printer in the print dialog. Match the paper size to your label stock and use 100% scale.</p>
+          <p class="hint" id="stock-hint">Choose your Bluetooth printer in the print dialog. Match the paper size to your label stock and use 100% scale.</p>
           <p id="label-status" class="status" role="status"></p>
           <div id="export-result" class="label-actions" hidden>
             <a id="export-download" class="control"></a>
@@ -226,6 +238,23 @@
     </section>
   </main>
   <section id="print-output" aria-hidden="true"></section>
+  <dialog id="pending-labels" aria-labelledby="pending-heading">
+    <div class="panel-title">
+      <h2 id="pending-heading">Pending barcodes</h2>
+      <button type="button" class="icon-button" data-close aria-label="Close pending barcodes"><i data-icon="X"></i></button>
+    </div>
+    <p class="hint">Print three 50 × 25 mm labels per 76 × 51 mm sheet. Each product starts on a new sheet. Selected rows are marked done in column G after printing is confirmed.</p>
+    <div class="pending-tools">
+      <label><input id="pending-all" type="checkbox"> Select all</label>
+      <button type="button" id="pending-refresh" class="control"><i data-icon="RefreshCw"></i>Refresh</button>
+    </div>
+    <p id="pending-state" class="hint" role="status"></p>
+    <div id="pending-list"></div>
+    <div class="actions">
+      <strong id="pending-total" role="status"></strong>
+      <button type="button" id="pending-print" class="control primary" disabled><i data-icon="Printer"></i>Preview &amp; print</button>
+    </div>
+  </dialog>
 
   <dialog id="print-history" aria-labelledby="print-history-heading">
     <div class="panel-title">

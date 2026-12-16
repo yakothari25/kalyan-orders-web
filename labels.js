@@ -1,5 +1,6 @@
 import { code128, findProduct, labelPageSize, labelProducts, matchLabel, normalizeProductName, parseQuantity, readCatalog } from "./label.js";
-import { createLabelFile } from "./export-label.js";
+import { createBarcodeFile, createLabelFile } from "./export-label.js";
+import { barcodeStock, barcodeImage, barcodePlan, barcodeProblem, maxStickers, installPending } from "./barcode.js";
 import { filterPrintHistory, printRecord } from "./label-history.js";
 
 export function createLabels(loadCatalog, history) {
@@ -21,6 +22,41 @@ export function createLabels(loadCatalog, history) {
   let labelRevision = 0;
   let labelSignature = "";
   let preparedFile = null;
+  let compact = false;
+  const stockHint = document.querySelector("#stock-hint");
+  const standardHint = stockHint.textContent;
+  const barcodeButton = document.querySelector("#barcode-format");
+  const standardButton = document.querySelector("#standard-format");
+  let standardSize, barcodeCopies;
+
+  function selectFormat(useBarcodes) {
+    if (compact === useBarcodes) return;
+    compact = useBarcodes;
+    barcodeButton.setAttribute("aria-pressed", String(compact));
+    standardButton.setAttribute("aria-pressed", String(!compact));
+    document.querySelector("#barcode-help").hidden = !compact;
+    document.querySelector("#copies-label").textContent = compact ? "Stickers" : "Copies";
+    for (const block of form.querySelectorAll("[data-full]")) {
+      block.hidden = compact;
+      for (const input of block.querySelectorAll("input,select,textarea")) input.disabled = compact;
+    }
+    if (compact) {
+      standardSize = {width:field("width").value, height:field("height").value, copies:field("copies").value};
+      field("copies").value = barcodeCopies ?? (standardSize.copies === "1" ? "3" : standardSize.copies);
+    } else {
+      barcodeCopies = field("copies").value;
+      field("copies").value = standardSize.copies;
+      stockHint.textContent = standardHint;
+    }
+    field("copies").max = compact ? maxStickers : 100;
+    for (const name of ["width","height"]) {
+      field(name).value = (compact ? barcodeStock : standardSize)[name];
+      field(name).readOnly = compact;
+    }
+    updatePreview();
+  }
+  standardButton.onclick = () => selectFormat(false);
+  barcodeButton.onclick = () => selectFormat(true);
 
   function element(tag, className, text) {
     const node = document.createElement(tag);
@@ -137,7 +173,7 @@ export function createLabels(loadCatalog, history) {
     const style = getComputedStyle(surface);
     const inset = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
     const verticalInset = parseFloat(style.paddingTop) + parseFloat(style.paddingBottom);
-    const scale = Math.max(0, Math.min(1, (surface.clientWidth - inset) / preview.offsetWidth, 400 / preview.offsetHeight));
+    const scale = Math.max(0, Math.min(compact ? 2 : 1, (surface.clientWidth - inset) / preview.offsetWidth, 400 / preview.offsetHeight));
     surface.style.setProperty("--preview-scale", scale);
     surface.style.height = Math.ceil(preview.offsetHeight * scale + verticalInset) + "px";
   }
@@ -154,7 +190,7 @@ export function createLabels(loadCatalog, history) {
 
   function updatePreview() {
     const values = Object.fromEntries(Array.from(new FormData(form), ([name, value]) => [name, value.trim()]));
-    const signature = JSON.stringify([values, catalogs.nutrition.get(values.nutritionId)]);
+    const signature = JSON.stringify([compact, values, catalogs.nutrition.get(values.nutritionId)]);
     const labelChanged = signature !== labelSignature;
     if (labelChanged) {
       labelSignature = signature;
@@ -165,9 +201,27 @@ export function createLabels(loadCatalog, history) {
     document.querySelector("#label-dimensions").textContent = width + " × " + height + " mm";
     preview.style.setProperty("--label-width", width + "mm");
     preview.style.setProperty("--label-height", height + "mm");
+    preview.classList.toggle("barcode-sheet", compact);
+    field("name").setCustomValidity(field("name").value && !values.name ? "Enter a product name." : "");
+    field("itemCode").setCustomValidity("");
+    if (compact) {
+      const copies = Number(values.copies);
+      const pages = Math.ceil(copies / 3);
+      const row = {...values,copies};
+      let error = barcodeProblem(row);
+      if (!error) {
+        try { preview.replaceChildren(sheetImage({row,count:Math.min(3,copies)})); }
+        catch (reason) { error = reason.message; }
+      }
+      if (error) preview.replaceChildren(element("p","barcode-placeholder","Enter a product name, item code, MRP and quantity to preview the sheet."));
+      stockHint.textContent = (field("copies").validity.valid ? pages + (pages === 1 ? " sheet. " : " sheets. ") : "") +
+        "Print at 100% on 76 × 51 mm stock. PDF includes all sheets. PNG saves the first sheet.";
+      fitPreview();
+      if (labelChanged || error) status(labelStatus, values.name && values.itemCode && values.price ? error : "", !!error);
+      return {compact,values,width,height,error};
+    }
     field("weight").setCustomValidity(values.weight && !parseQuantity(values.weight)
       ? "Enter a positive quantity in g, kg, ml, litres or pieces." : "");
-    field("name").setCustomValidity(field("name").value && !values.name ? "Enter a product name." : "");
     for (const name of ["batch", "udyam"]) {
       field(name).setCustomValidity(field(name).value && !values[name] ? "Enter a value." : "");
     }
@@ -238,6 +292,22 @@ export function createLabels(loadCatalog, history) {
   const desktopPrint = document.querySelector("#desktop-print");
   let printJob;
   const confirmBrowserPrint = installHistory(history, labelStatus);
+  function pagesFor(job, copies) {
+    return barcodePlan(job.pending || [{...job.values,copies:Number(copies)}]);
+  }
+  function sheetImage(part, portrait = false) {
+    const img = element("img");
+    img.src = barcodeImage(part, portrait).toDataURL();
+    img.alt = part.row.name + " · " + part.count + " × " + part.row.itemCode;
+    return img;
+  }
+  function makeBarcodePage(part,page) {
+    const label = element("article","label barcode-sheet");
+    label.style.setProperty("--label-width", page.width + "mm");
+    label.style.setProperty("--label-height", page.height + "mm");
+    label.append(sheetImage(part,page.orientation === "portrait"));
+    return label;
+  }
   function makeLabelPage({values, barcode, width, height}, page) {
     const label = element("article", "label");
     label.style.setProperty("--label-width", width + "mm");
@@ -254,7 +324,18 @@ export function createLabels(loadCatalog, history) {
     const page = labelPageSize(job, orientation);
     pageSize.textContent = `@page { size: ${page.width}mm ${page.height}mm; margin: 0; }`;
     const pages = document.createDocumentFragment();
-    for (let i = 0; i < copies; i++) pages.append(makeLabelPage(job, page));
+    if (job.compact) {
+      let last, sheet;
+      for (const part of pagesFor(job,copies)) {
+        if (last?.row !== part.row || last.count !== part.count) {
+          sheet = makeBarcodePage(part,page);
+          last = part;
+        }
+        pages.append(sheet.cloneNode(true));
+      }
+    } else {
+      for (let i = 0; i < copies; i++) pages.append(makeLabelPage(job, page));
+    }
     printOutput.replaceChildren(pages);
   }
   function clearPrintPages() {
@@ -265,6 +346,10 @@ export function createLabels(loadCatalog, history) {
     const stage = desktopPrint.querySelector(".print-sheet");
     const orientation = desktopPrint.querySelector("#print-orientation");
     const selected = () => orientation.querySelector(":checked").value;
+    const copies = desktopPrint.querySelector("#print-copies");
+    const prev = desktopPrint.querySelector("#sheet-prev");
+    const next = desktopPrint.querySelector("#sheet-next");
+    let sheetIndex = 0;
     function fitSheet() {
       const paper = stage.firstElementChild;
       if (!desktopPrint.open || !paper?.offsetWidth || !paper.offsetHeight) return;
@@ -272,24 +357,41 @@ export function createLabels(loadCatalog, history) {
       paper.style.setProperty("--print-zoom", zoom);
     }
     function showSheet() {
+      if (!printJob) return;
       const page = labelPageSize(printJob, selected());
       desktopPrint.querySelector("#print-stock").textContent = page.width + " × " + page.height + " mm";
-      stage.replaceChildren(makeLabelPage(printJob, page));
+      const sheets = printJob.compact ? pagesFor(printJob,copies.validity.valid ? copies.value : printJob.values.copies) : [];
+      desktopPrint.querySelector("#sheet-pages").hidden = sheets.length < 2;
+      if (sheets.length) {
+        sheetIndex = Math.min(sheets.length-1, Math.max(sheetIndex,0));
+        prev.disabled = sheetIndex === 0;
+        next.disabled = sheetIndex === sheets.length-1;
+        desktopPrint.querySelector("#sheet-number").textContent = "Sheet " + (sheetIndex+1) + " of " + sheets.length;
+        stage.replaceChildren(makeBarcodePage(sheets[sheetIndex],page));
+      } else stage.replaceChildren(makeLabelPage(printJob, page));
       fitSheet();
     }
+    prev.onclick = () => { sheetIndex--; showSheet(); };
+    next.onclick = () => { sheetIndex++; showSheet(); };
+    copies.addEventListener("input", () => { if (printJob?.compact) showSheet(); });
     new ResizeObserver(fitSheet).observe(stage);
     orientation.addEventListener("change", showSheet);
     desktopPrint.addEventListener("preview-label", () => {
+      sheetIndex = 0;
+      copies.value = printJob.values.copies;
       orientation.querySelector("input[checked]").checked = true;
       showSheet();
     });
-    desktopPrint.addEventListener("save-label-pdf", () => exportLabel("pdf", selected()));
+    desktopPrint.addEventListener("save-label-pdf", () => {
+      exportLabel("pdf",selected(),{...printJob,values:{...printJob.values,copies:copies.value}});
+    });
     desktopPrint.addEventListener("prepare-label-pages", () => {
-      const copies = document.querySelector("#print-copies");
       if (printJob && copies.validity.valid) renderPrintPages(printJob, copies.valueAsNumber, selected());
     });
     desktopPrint.addEventListener("close", () => {
+      if (desktopPrint.open) return;
       printJob = null;
+      delete desktopPrint.dataset.plan;
       stage.replaceChildren();
       clearPrintPages();
     });
@@ -300,7 +402,10 @@ export function createLabels(loadCatalog, history) {
     const job = printJob;
     printJob = null;
     try {
-      confirmBrowserPrint(printRecord(job.values, {copies:Number(job.values.copies), width:job.width, height:job.height}));
+      const records = (job.pending || [job.values]).map(row=>printRecord(row,{
+        copies:Number(row.copies),width:job.width,height:job.height,compact:job.compact
+      }));
+      confirmBrowserPrint(records,job.pending);
     } catch {
       status(labelStatus, "Could not prepare the history entry. Check the label details.", true);
     }
@@ -311,18 +416,36 @@ export function createLabels(loadCatalog, history) {
     if (!document.querySelector("dialog[open]") && !section.inert) form.requestSubmit();
   });
 
-  form.addEventListener("submit", event => {
-    event.preventDefault();
-    if (desktopPrint?.open) return;
-    const job = updatePreview();
-    if (!form.reportValidity() || job.error) return;
+  async function launch(job) {
+    if (desktopPrint ? desktopPrint.open : printJob) return;
     printJob = job;
+    const copies = Number(job.values.copies);
     if (desktopPrint) {
+      desktopPrint.dataset.plan = JSON.stringify({
+        width:job.width,height:job.height,copies,max:job.compact ? maxStickers : 100,
+        compact:!!job.compact,pending:job.pending
+      });
       desktopPrint.dispatchEvent(new Event("preview-label"));
       return;
     }
-    renderPrintPages(job,Number(job.values.copies));
-    window.print();
+    try {
+      renderPrintPages(job,copies);
+      if (job.compact) await Promise.all([...printOutput.querySelectorAll("img")].map(img=>img.decode()));
+      window.print();
+    } catch {
+      printJob = null;
+      clearPrintPages();
+      status(labelStatus,"Could not prepare the print preview. Check your label details.",true);
+    }
+  }
+  installPending(history.pending, pending => launch({
+    ...barcodeStock,compact:true,pending,
+    values:{name:"Pending barcodes",copies:pending.reduce((n,row)=>n+row.copies,0)}
+  }), !desktopPrint);
+  form.addEventListener("submit", event => {
+    event.preventDefault();
+    const job = updatePreview();
+    if (form.reportValidity() && !job.error) launch(job);
   });
 
   exportShare.addEventListener("click", async () => {
@@ -341,9 +464,9 @@ export function createLabels(loadCatalog, history) {
     button.addEventListener("click", () => exportLabel(button.dataset.labelExport));
   }
 
-  async function exportLabel(format, orientation) {
-    const job = updatePreview();
-    if (!form.reportValidity() || job.error) return;
+  async function exportLabel(format, orientation, fromDialog) {
+    const job = fromDialog || updatePreview();
+    if ((!fromDialog && !form.reportValidity()) || job.error) return;
     const page = labelPageSize(job, orientation);
     const revision = labelRevision;
     clearPreparedFile();
@@ -351,11 +474,16 @@ export function createLabels(loadCatalog, history) {
     status(labelStatus, format === "pdf" ? "Preparing PDF…" : "Preparing image…");
     const layout = element("div", "export-layout");
     layout.setAttribute("aria-hidden", "true");
-    const label = makeLabelPage(job, page);
-    layout.append(label);
     try {
-      document.body.append(layout);
-      const file = await createLabelFile(label, { width: page.width, height: page.height, copies: Number(job.values.copies), name: job.values.name, format });
+      let file;
+      if (job.compact) {
+        file = await createBarcodeFile(pagesFor(job, job.values.copies),page,job.values.name,format);
+      } else {
+        const label = makeLabelPage(job, page);
+        layout.append(label);
+        document.body.append(layout);
+        file = await createLabelFile(label, { width: page.width, height: page.height, copies: Number(job.values.copies), name: job.values.name, format });
+      }
       if (revision !== labelRevision) {
         if (!labelStatus.textContent) status(labelStatus, "Label changed. Export again to save the updated label.");
         return;
@@ -412,10 +540,14 @@ export function createLabels(loadCatalog, history) {
       field("name").value = item.name;
       autofilled = null;
       selectProduct(found || {itemCode:item.id,price:"",weight:"",hindiName:"",nutritionId:""});
-      field("copies").value = Number.isInteger(item.units) && item.units > 0 && item.units <= 100 ? item.units : 1;
+      const validUnits = Number.isInteger(item.units) && item.units > 0;
+      const copies = validUnits && item.units <= 100 ? item.units : 1;
+      barcodeCopies = validUnits && item.units <= maxStickers ? item.units : 1;
+      if (compact) standardSize.copies = copies;
+      field("copies").value = compact ? barcodeCopies : copies;
       field("batch").value = "";
       field("useBy").value = "";
-      if (item.units > 100) status(sourceStatus,"This order exceeds 100 copies. Choose a smaller print batch.",true);
+      if (item.units > Number(field("copies").max)) status(sourceStatus,"This order exceeds " + field("copies").max + " copies. Choose a smaller print batch.",true);
       else if (!found) status(sourceStatus,"No matching item code in the label catalog. Check the product details.",true);
     } else selectProduct();
     updatePreview();
@@ -471,7 +603,13 @@ export function createLabels(loadCatalog, history) {
     };
   }
   field("manufactured").value = new Date().toLocaleDateString("sv-SE",{timeZone:"Asia/Kolkata"});
-  new ResizeObserver(fitPreview).observe(surface);
+  // The preview adjusts its own height. Resize only when available width changes.
+  let previewWidth;
+  new ResizeObserver(([entry]) => {
+    if (entry.contentRect.width === previewWidth) return;
+    previewWidth = entry.contentRect.width;
+    requestAnimationFrame(fitPreview);
+  }).observe(surface);
   return {
     open(products,item) {
       baseProducts = products || [];
@@ -521,12 +659,15 @@ function installHistory(history, labelStatus) {
       const row = line(results, "li", "");
       group(row, date.format(time), clock.format(time), "print-when");
       const product = group(row, item.name, [item.itemCode,item.weight,item.price && "₹"+item.price].filter(Boolean).join(" · "), "print-item");
-      line(product, "span", "Batch " + item.batch);
+      const barcode = item.source.endsWith("3-up");
+      line(product, "span", barcode ? "3-up barcode" : "Batch " + item.batch);
       const job = group(row, item.printer || "Browser confirmed",
         [item.width + " × " + item.height + " mm", item.orientation].filter(Boolean).join(" · "), "print-target");
       if (item.pending) line(job, "span", "Waiting to sync", "print-waiting");
       group(row, String(item.copies), item.copies === 1 ? "label" : "labels", "print-count");
-      line(row, "small", "Made " + item.manufactured + "  ·  Use by " + item.useBy, "print-dates");
+      const sheets = Math.ceil(item.copies / 3);
+      line(row, "small", barcode ? sheets + (sheets === 1 ? " sheet" : " sheets") + " · 50 × 25 mm stickers" :
+        "Made " + item.manufactured + "  ·  Use by " + item.useBy, "print-dates");
     }
     results.scrollTop = 0;
     $("print-pagination").hidden = matches.length <= pageSize;
@@ -580,20 +721,26 @@ function installHistory(history, labelStatus) {
     save.disabled = skip.disabled = true;
     message.textContent = "Saving to Google Sheets…";
     try {
-      await history.save(current);
+      const result = await history.save(current.record,current.pending);
       current = null;
       confirm.close();
-      labelStatus.dataset.error = "false";
-      labelStatus.textContent = "Saved to print history.";
+      labelStatus.dataset.error = String(!!result?.queueError);
+      labelStatus.textContent = result?.queueError ?
+        "History saved. Check column G before printing again. Some updates could not be confirmed." :
+        "Saved to print history.";
     } catch {
       message.textContent = "Save unconfirmed. Check your connection and editor access, then retry here without printing again.";
     } finally { save.disabled = skip.disabled = false; }
   };
-  return record => {
-    current = record;
-    $("confirm-label-details").textContent = record.name + " · Batch " + record.batch + " · " +
-      record.copies + (record.copies === 1 ? " label" : " labels");
-    message.textContent = "";
+  return (records,pending) => {
+    const first = records[0];
+    current = {record:pending ? records : first,pending};
+    const total = records.reduce((sum,row)=>sum+row.copies,0);
+    const title = records.length === 1 ? first.name : records.length + " products";
+    $("confirm-label-details").textContent = title + (first.batch ? " · Batch " + first.batch : " · 3-up barcode") +
+      " · " + total + (total === 1 ? " label" : " labels");
+    message.textContent = pending ? "Confirm only if all selected labels printed. This marks the selected rows done in Sheets." : "";
+    save.textContent = pending ? "Save & mark done" : "Save to history";
     confirm.showModal();
   };
 }

@@ -65,6 +65,10 @@ export function labels() {
   if (!connected()) throw new Error('Sign in again.');
   return db.labels();
 }
+export function pendingLabels() {
+  if (!connected()) throw new Error('Sign in again.');
+  return db.pendingLabels();
+}
 export function printHistory() {
   if (!connected()) throw new Error('Sign in again.');
   return db.printHistory();
