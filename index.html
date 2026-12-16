@@ -29,7 +29,7 @@
       <div class="signin-label">Kalyan <span>/</span> Operations</div>
       <div class="signin-heading">
         <h1>Daily orders</h1>
-        <span class="app-version" title="Dashboard version">v1.2.3</span>
+        <span class="app-version" title="Dashboard version">v1.3.0</span>
       </div>
       <p>View orders, assign work and track restocking with your team.</p>
       <form id="login-form">
@@ -55,7 +55,7 @@
     <div class="shell header-content">
       <div class="brand-group">
         <a class="brand" href="#overview" aria-label="Kalyan overview"><img alt="" width="37" height="37" src="logo.svg">Kalyan</a>
-        <span class="app-version" title="Dashboard version">v1.2.3</span>
+        <span class="app-version" title="Dashboard version">v1.3.0</span>
       </div>
       <nav aria-label="Dashboard">
         <a href="#overview" aria-current="page"><i data-icon="LayoutGrid"></i>Overview</a>
@@ -78,6 +78,7 @@
   <main id="main" hidden class="shell">
     <div class="title-row">
       <h1>Daily orders</h1>
+      <button id="show-print-history" class="control" type="button" aria-haspopup="dialog" hidden><i data-icon="Clock3"></i>Print history</button>
       <div class="toolbar">
         <div class="ranges" role="group" aria-label="Quick date ranges">
           <button data-days="1" aria-pressed="false">Today</button>
@@ -225,6 +226,43 @@
     </section>
   </main>
   <section id="print-output" aria-hidden="true"></section>
+
+  <dialog id="print-history" aria-labelledby="print-history-heading">
+    <div class="panel-title">
+      <h2 id="print-history-heading">Label print history</h2>
+      <button type="button" class="icon-button" data-close aria-label="Close print history"><i data-icon="X"></i></button>
+    </div>
+    <div class="print-filters">
+      <label class="search"><i data-icon="Search"></i><input type="search" id="print-search" aria-label="Search product, code, batch or printer" placeholder="Product, item code, batch or printer" autocomplete="off" autofocus></label>
+      <input id="print-day" class="control" type="date" aria-label="Print date in India">
+      <button type="button" class="control" id="print-reset">Clear</button>
+      <button type="button" class="control" id="print-refresh" title="Refresh print history" aria-label="Refresh print history"><i data-icon="RefreshCw"></i></button>
+    </div>
+    <div class="print-summary">
+      <strong id="print-total" role="status"></strong><span>India time</span>
+    </div>
+    <p class="hint" id="print-history-note" role="status" hidden></p>
+    <ol id="print-list" aria-label="Print jobs"></ol>
+    <div id="print-pagination" class="pagination" hidden>
+      <span id="print-range"></span>
+      <div class="pages">
+        <button type="button" class="outline" id="print-prev" aria-label="Newer print jobs"><i data-icon="ChevronLeft"></i></button>
+        <span id="print-page"></span>
+        <button type="button" class="outline" id="print-next" aria-label="Older print jobs"><i data-icon="ChevronRight"></i></button>
+      </div>
+    </div>
+    <p class="hint">Desktop jobs are recorded when sent to the printer. Browser jobs are confirmed by the person printing.</p>
+  </dialog>
+  <dialog id="confirm-label-print" aria-labelledby="confirm-label-heading">
+    <h2 id="confirm-label-heading">Did you print these labels?</h2>
+    <p id="confirm-label-details"></p>
+    <p class="hint">Save this job to the shared history only if you printed it. Skip canceled jobs and PDF downloads.</p>
+    <p class="hint" id="confirm-label-message" role="status"></p>
+    <div class="actions">
+      <button type="button" class="control" id="skip-label-print">Skip</button>
+      <button type="button" class="control primary" id="save-label-print">Save to history</button>
+    </div>
+  </dialog>
 
   <dialog id="calendar" aria-labelledby="date-heading">
     <form id="date-form">

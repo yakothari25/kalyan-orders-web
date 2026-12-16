@@ -65,6 +65,10 @@ export function labels() {
   if (!connected()) throw new Error('Sign in again.');
   return db.labels();
 }
+export function printHistory() {
+  if (!connected()) throw new Error('Sign in again.');
+  return db.printHistory();
+}
 export async function save(payload) {
   if (!connected()) throw new Error('Sign in again.');
   if (!writable) await authorize(true);

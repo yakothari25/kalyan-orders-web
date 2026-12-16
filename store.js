@@ -1,5 +1,6 @@
 import { normalize, orderCatalog } from './model.js';
 import { readLabelSheets } from './label.js';
+import { printHistoryStore } from './label-history.js';
 import { decode, saveToSheet, schema, WorkError } from './workflow.js';
 
 // The build includes a digest, never the spreadsheet URL or the account used on the local PC.
@@ -71,7 +72,17 @@ export function connectSheet(id, orderDigest, getToken, denied, http = fetch) {
     return {tables, data:{...data,jobs:decode('jobs',jobs),stock:decode('stock',stock),synced:new Date().toISOString()}};
   }
 
+  const history = printHistoryStore(
+    async()=> (await request('?fields=sheets(properties(sheetId,title,gridProperties(rowCount)))')).sheets,
+    async ranges=>{
+      const query = new URLSearchParams({valueRenderOption:'UNFORMATTED_VALUE'});
+      for (const range of ranges) query.append('ranges',range);
+      return (await request('/values:batchGet?'+query)).valueRanges.map(r=>r.values || []);
+    },
+    requests=>request(':batchUpdate',{requests})
+  );
   async function save(input) {
+    if (input.kind === 'label-print') return history.confirm(input.record);
     let sent = false;
     try {
       return await saveToSheet(input, readAll, requests => {
@@ -93,5 +104,5 @@ export function connectSheet(id, orderDigest, getToken, denied, http = fetch) {
       return result.valueRanges.map(r => r.values || []);
     });
   }
-  return {read:async()=>(await readAll()).data, labels, save, link:()=>link};
+  return {read:async()=>(await readAll()).data, labels, printHistory:history.list, save, link:()=>link};
 }

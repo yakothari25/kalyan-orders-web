@@ -1,7 +1,8 @@
 import { code128, findProduct, labelPageSize, labelProducts, matchLabel, normalizeProductName, parseQuantity, readCatalog } from "./label.js";
 import { createLabelFile } from "./export-label.js";
+import { filterPrintHistory, printRecord } from "./label-history.js";
 
-export function createLabels(loadCatalog) {
+export function createLabels(loadCatalog, history) {
   const section = document.querySelector("#labels");
   const form = document.querySelector("#label-form");
   const field = name => form.elements.namedItem(name);
@@ -236,6 +237,7 @@ export function createLabels(loadCatalog) {
 
   const desktopPrint = document.querySelector("#desktop-print");
   let printJob;
+  const confirmBrowserPrint = installHistory(history, labelStatus);
   function makeLabelPage({values, barcode, width, height}, page) {
     const label = element("article", "label");
     label.style.setProperty("--label-width", width + "mm");
@@ -292,20 +294,30 @@ export function createLabels(loadCatalog) {
       clearPrintPages();
     });
     desktopPrint.addEventListener("clear-label-pages", clearPrintPages);
-    document.addEventListener("keydown", event => {
-      if (section.hidden || !event.ctrlKey || event.key.toLowerCase() !== "p") return;
-      event.preventDefault();
-      if (!desktopPrint.open && !section.inert) form.requestSubmit();
-    });
-  } else window.addEventListener("afterprint", clearPrintPages);
+  } else window.addEventListener("afterprint", () => {
+    clearPrintPages();
+    if (!printJob) return;
+    const job = printJob;
+    printJob = null;
+    try {
+      confirmBrowserPrint(printRecord(job.values, {copies:Number(job.values.copies), width:job.width, height:job.height}));
+    } catch {
+      status(labelStatus, "Could not prepare the history entry. Check the label details.", true);
+    }
+  });
+  document.addEventListener("keydown", event => {
+    if (section.hidden || !event.ctrlKey || event.key.toLowerCase() !== "p") return;
+    event.preventDefault();
+    if (!document.querySelector("dialog[open]") && !section.inert) form.requestSubmit();
+  });
 
   form.addEventListener("submit", event => {
     event.preventDefault();
     if (desktopPrint?.open) return;
     const job = updatePreview();
     if (!form.reportValidity() || job.error) return;
+    printJob = job;
     if (desktopPrint) {
-      printJob = job;
       desktopPrint.dispatchEvent(new Event("preview-label"));
       return;
     }
@@ -468,5 +480,120 @@ export function createLabels(loadCatalog) {
       else if (fromOrder && !busy) displayCatalog();
       else updatePreview();
     }
+  };
+}
+
+function installHistory(history, labelStatus) {
+  const $ = id => document.getElementById(id);
+  const dialog = $("print-history"), results = $("print-list"), note = $("print-history-note");
+  const query = $("print-search"), day = $("print-day"), refresh = $("print-refresh");
+  const pageSize = 6;
+  const date = new Intl.DateTimeFormat("en-IN", {day:"numeric",month:"short",year:"numeric",timeZone:"Asia/Kolkata"});
+  const clock = new Intl.DateTimeFormat("en-IN", {hour:"numeric",minute:"2-digit",second:"2-digit",timeZone:"Asia/Kolkata"});
+  let entries = [], page = 0, loaded = false;
+
+  function line(parent, tag, text, style = "") {
+    const node = document.createElement(tag);
+    node.className = style;
+    node.textContent = text;
+    parent.append(node);
+    return node;
+  }
+  function group(row, main, detail, style) {
+    const cell = line(row, "div", "", style);
+    line(cell, "strong", main);
+    line(cell, "span", detail);
+    return cell;
+  }
+  function render() {
+    if (!loaded) return;
+    const matches = filterPrintHistory(entries, query.value, day.value);
+    const total = matches.reduce((sum, item) => sum + item.copies, 0);
+    $("print-total").textContent = matches.length + (matches.length === 1 ? " job" : " jobs") +
+      " · " + total.toLocaleString("en-IN") + (total === 1 ? " label" : " labels");
+    const start = page * pageSize;
+    const slice = matches.slice(start, start+pageSize);
+    results.replaceChildren();
+    if (!slice.length) line(results, "li", entries.length ? "No prints match these filters." :
+      "No label prints recorded yet. New jobs will appear here.", "print-empty");
+    for (const item of slice) {
+      const time = new Date(item.time.replace(" ","T") + "+05:30");
+      const row = line(results, "li", "");
+      group(row, date.format(time), clock.format(time), "print-when");
+      const product = group(row, item.name, [item.itemCode,item.weight,item.price && "₹"+item.price].filter(Boolean).join(" · "), "print-item");
+      line(product, "span", "Batch " + item.batch);
+      const job = group(row, item.printer || "Browser confirmed",
+        [item.width + " × " + item.height + " mm", item.orientation].filter(Boolean).join(" · "), "print-target");
+      if (item.pending) line(job, "span", "Waiting to sync", "print-waiting");
+      group(row, String(item.copies), item.copies === 1 ? "label" : "labels", "print-count");
+      line(row, "small", "Made " + item.manufactured + "  ·  Use by " + item.useBy, "print-dates");
+    }
+    results.scrollTop = 0;
+    $("print-pagination").hidden = matches.length <= pageSize;
+    $("print-range").textContent = (start+1) + "–" + (start+slice.length) + " of " + matches.length;
+    $("print-page").textContent = (page+1) + " / " + Math.ceil(matches.length/pageSize);
+    $("print-prev").disabled = page === 0;
+    $("print-next").disabled = start + pageSize >= matches.length;
+  }
+  function firstPage() { page = 0; render(); }
+  async function load() {
+    if (refresh.disabled) return;
+    refresh.disabled = true;
+    note.hidden = true;
+    $("print-total").textContent = "Loading print history…";
+    try {
+      const result = await history.list();
+      entries = result.entries;
+      loaded = true;
+      note.textContent = result.offline ? "Showing unsynced jobs on this PC. Refresh when connected." :
+        result.skipped ? "Some rows are incomplete. Check the Label Print History tab in Google Sheets." : "";
+      note.hidden = !note.textContent;
+      firstPage();
+    } catch {
+      note.hidden = false;
+      note.textContent = "Could not refresh print history. Check your connection and sheet access, then refresh.";
+      $("print-total").textContent = loaded ? "Last loaded history" : "History unavailable";
+    } finally { refresh.disabled = false; }
+  }
+  query.oninput = day.onchange = firstPage;
+  $("print-prev").onclick = () => { page--; render(); };
+  $("print-next").onclick = () => { page++; render(); };
+  $("print-reset").onclick = () => { query.value = day.value = ""; firstPage(); query.focus(); };
+  refresh.onclick = load;
+  $("show-print-history").onclick = () => {
+    query.value = day.value = "";
+    firstPage();
+    dialog.showModal();
+    load();
+  };
+
+  const confirm = $("confirm-label-print"), save = $("save-label-print"), skip = $("skip-label-print");
+  const message = $("confirm-label-message");
+  let current;
+  skip.onclick = () => confirm.close();
+  confirm.oncancel = event => { if (save.disabled) event.preventDefault(); };
+  confirm.addEventListener("click",event=>{
+    if (save.disabled && event.target === confirm) event.stopImmediatePropagation();
+  },true);
+  save.onclick = async () => {
+    if (!current || save.disabled) return;
+    save.disabled = skip.disabled = true;
+    message.textContent = "Saving to Google Sheets…";
+    try {
+      await history.save(current);
+      current = null;
+      confirm.close();
+      labelStatus.dataset.error = "false";
+      labelStatus.textContent = "Saved to print history.";
+    } catch {
+      message.textContent = "Save unconfirmed. Check your connection and editor access, then retry here without printing again.";
+    } finally { save.disabled = skip.disabled = false; }
+  };
+  return record => {
+    current = record;
+    $("confirm-label-details").textContent = record.name + " · Batch " + record.batch + " · " +
+      record.copies + (record.copies === 1 ? " label" : " labels");
+    message.textContent = "";
+    confirm.showModal();
   };
 }

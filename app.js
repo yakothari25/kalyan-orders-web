@@ -1,6 +1,6 @@
 import { shift, span, summarize, series, between, needsReview, productKey, asCSV } from './model.js';
 import { money, number, dayLabel, sparkline, renderChart } from './charts.js';
-import { createWork, jobColumns, stockColumns } from './work.js';
+import { createWork, jobColumns, stockColumns, saveLocal } from './work.js';
 import { createLabels } from './labels.js';
 
 const $ = selector => document.querySelector(selector);
@@ -58,6 +58,17 @@ const labels = createLabels(async () => {
   const response = await fetch('/api/labels',{cache:'no-store'});
   if (!response.ok) throw new Error('Label data unavailable');
   return response.json();
+}, {
+  async list() {
+    if (hosted) return hosted.printHistory();
+    const response = await fetch('/api/label-history',{cache:'no-store'});
+    if (!response.ok) throw new Error('Print history unavailable.');
+    return response.json();
+  },
+  save(record) {
+    const input = {kind:'label-print',record};
+    return hosted ? hosted.save(input) : saveLocal(input);
+  }
 });
 const pageSize = 12;
 const metrics = [
@@ -124,6 +135,7 @@ function render() {
   $('#main h1').textContent = { overview: 'Daily orders', orders: 'Orders', products: 'Products', stock:'Stock & restocking', labels:'Product labels' }[page];
   document.title = $('#main h1').textContent + ' · Kalyan';
   $('#labels').hidden = page !== 'labels';
+  $('#show-print-history').hidden = page !== 'labels';
   $('.toolbar').hidden = $('#dashboard').hidden = page === 'labels';
   $('#main').dataset.page = page;
   if (page === 'labels') {
