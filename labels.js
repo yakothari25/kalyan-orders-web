@@ -1,7 +1,7 @@
 import { code128, findProduct, labelPageSize, labelProducts, matchLabel, normalizeProductName, parseQuantity, readCatalog } from "./label.js";
 import { createBarcodeFile, createLabelFile } from "./export-label.js";
-import { barcodeStock, barcodeImage, barcodePlan, barcodeProblem, maxStickers, installPending } from "./barcode.js";
-import { filterPrintHistory, printRecord } from "./label-history.js";
+import { barcodeStock, barcodeImage, barcodePlan, barcodeProblem, barcodeFormats, barcodeSpec, installPending } from "./barcode.js";
+import { filterPrintHistory, printRecord, historyFormat } from "./label-history.js";
 
 export function createLabels(loadCatalog, history) {
   const section = document.querySelector("#labels");
@@ -22,41 +22,40 @@ export function createLabels(loadCatalog, history) {
   let labelRevision = 0;
   let labelSignature = "";
   let preparedFile = null;
-  let compact = false;
+  let layout = "";
   const stockHint = document.querySelector("#stock-hint");
   const standardHint = stockHint.textContent;
-  const barcodeButton = document.querySelector("#barcode-format");
-  const standardButton = document.querySelector("#standard-format");
-  let standardSize, barcodeCopies;
+  const formatButtons = section.querySelectorAll("[data-layout]");
+  const savedCopies = new Map();
+  let standardSize;
 
-  function selectFormat(useBarcodes) {
-    if (compact === useBarcodes) return;
-    compact = useBarcodes;
-    barcodeButton.setAttribute("aria-pressed", String(compact));
-    standardButton.setAttribute("aria-pressed", String(!compact));
-    document.querySelector("#barcode-help").hidden = !compact;
-    document.querySelector("#copies-label").textContent = compact ? "Stickers" : "Copies";
+  function selectFormat(next) {
+    if (layout === next) return;
+    savedCopies.set(layout,field("copies").value);
+    if (!layout) standardSize = {width:field("width").value,height:field("height").value};
+    layout = next;
+    const spec = layout && barcodeSpec(layout);
+    for (const button of formatButtons) button.setAttribute("aria-pressed",String(button.dataset.layout === layout));
+    document.querySelector("#barcode-help").hidden = layout !== "3-up";
+    document.querySelector("#large-help").hidden = layout !== "50x75";
+    document.querySelector("#copies-label").textContent = layout === "3-up" ? "Stickers" : "Copies";
     for (const block of form.querySelectorAll("[data-full]")) {
-      block.hidden = compact;
-      for (const input of block.querySelectorAll("input,select,textarea")) input.disabled = compact;
+      block.hidden = !!layout;
+      for (const input of block.querySelectorAll("input,select,textarea")) input.disabled = !!layout;
     }
-    if (compact) {
-      standardSize = {width:field("width").value, height:field("height").value, copies:field("copies").value};
-      field("copies").value = barcodeCopies ?? (standardSize.copies === "1" ? "3" : standardSize.copies);
-    } else {
-      barcodeCopies = field("copies").value;
-      field("copies").value = standardSize.copies;
-      stockHint.textContent = standardHint;
-    }
-    field("copies").max = compact ? maxStickers : 100;
+    const original = savedCopies.get("");
+    field("copies").value = savedCopies.get(layout) ?? (original === "1" ? spec.slots : original);
+    field("copies").max = layout ? spec.limit : 100;
+    if (!layout) stockHint.textContent = standardHint;
+    document.querySelector("#barcode-paper").hidden = !layout;
     for (const name of ["width","height"]) {
-      field(name).value = (compact ? barcodeStock : standardSize)[name];
-      field(name).readOnly = compact;
+      field(name).value = (layout ? barcodeStock : standardSize)[name];
+      field(name).readOnly = !!layout;
+      field(name).closest("label").hidden = !!layout;
     }
     updatePreview();
   }
-  standardButton.onclick = () => selectFormat(false);
-  barcodeButton.onclick = () => selectFormat(true);
+  for (const button of formatButtons) button.onclick = () => selectFormat(button.dataset.layout);
 
   function element(tag, className, text) {
     const node = document.createElement(tag);
@@ -173,7 +172,7 @@ export function createLabels(loadCatalog, history) {
     const style = getComputedStyle(surface);
     const inset = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
     const verticalInset = parseFloat(style.paddingTop) + parseFloat(style.paddingBottom);
-    const scale = Math.max(0, Math.min(compact ? 2 : 1, (surface.clientWidth - inset) / preview.offsetWidth, 400 / preview.offsetHeight));
+    const scale = Math.max(0, Math.min(layout ? 2 : 1, (surface.clientWidth - inset) / preview.offsetWidth, 400 / preview.offsetHeight));
     surface.style.setProperty("--preview-scale", scale);
     surface.style.height = Math.ceil(preview.offsetHeight * scale + verticalInset) + "px";
   }
@@ -190,7 +189,7 @@ export function createLabels(loadCatalog, history) {
 
   function updatePreview() {
     const values = Object.fromEntries(Array.from(new FormData(form), ([name, value]) => [name, value.trim()]));
-    const signature = JSON.stringify([compact, values, catalogs.nutrition.get(values.nutritionId)]);
+    const signature = JSON.stringify([layout, values, catalogs.nutrition.get(values.nutritionId)]);
     const labelChanged = signature !== labelSignature;
     if (labelChanged) {
       labelSignature = signature;
@@ -198,27 +197,29 @@ export function createLabels(loadCatalog, history) {
       clearPreparedFile();
     }
     const { width, height } = getDimensions();
-    document.querySelector("#label-dimensions").textContent = width + " × " + height + " mm";
-    preview.style.setProperty("--label-width", width + "mm");
-    preview.style.setProperty("--label-height", height + "mm");
-    preview.classList.toggle("barcode-sheet", compact);
+    const large = layout === "50x75";
+    document.querySelector("#label-dimensions").textContent = large ? "50 × 75 mm" : width + " × " + height + " mm";
+    preview.style.setProperty("--label-width", (large ? 50 : width) + "mm");
+    preview.style.setProperty("--label-height", (large ? 75 : height) + "mm");
+    preview.classList.toggle("barcode-sheet", !!layout);
     field("name").setCustomValidity(field("name").value && !values.name ? "Enter a product name." : "");
     field("itemCode").setCustomValidity("");
-    if (compact) {
+    if (layout) {
+      const {slots} = barcodeSpec(layout);
       const copies = Number(values.copies);
-      const pages = Math.ceil(copies / 3);
+      const pages = Math.ceil(copies / slots);
       const row = {...values,copies};
-      let error = barcodeProblem(row);
+      let error = barcodeProblem(row,layout);
       if (!error) {
-        try { preview.replaceChildren(sheetImage({row,count:Math.min(3,copies)})); }
+        try { preview.replaceChildren(sheetImage({row,layout,count:Math.min(slots,copies)},false,large)); }
         catch (reason) { error = reason.message; }
       }
       if (error) preview.replaceChildren(element("p","barcode-placeholder","Enter a product name, item code, MRP and quantity to preview the sheet."));
       stockHint.textContent = (field("copies").validity.valid ? pages + (pages === 1 ? " sheet. " : " sheets. ") : "") +
-        "Print at 100% on 76 × 51 mm stock. PDF includes all sheets. PNG saves the first sheet.";
+        "Print at 100% on 76 × 51 mm stock. PDF includes all sheets." + (large ? "" : " PNG saves the first sheet.");
       fitPreview();
       if (labelChanged || error) status(labelStatus, values.name && values.itemCode && values.price ? error : "", !!error);
-      return {compact,values,width,height,error};
+      return {layout,values,width,height,error};
     }
     field("weight").setCustomValidity(values.weight && !parseQuantity(values.weight)
       ? "Enter a positive quantity in g, kg, ml, litres or pieces." : "");
@@ -293,11 +294,11 @@ export function createLabels(loadCatalog, history) {
   let printJob;
   const confirmBrowserPrint = installHistory(history, labelStatus);
   function pagesFor(job, copies) {
-    return barcodePlan(job.pending || [{...job.values,copies:Number(copies)}]);
+    return barcodePlan(job.pending || [{...job.values,copies:Number(copies)}],job.layout);
   }
-  function sheetImage(part, portrait = false) {
+  function sheetImage(part, portrait = false, single = false) {
     const img = element("img");
-    img.src = barcodeImage(part, portrait).toDataURL();
+    img.src = barcodeImage(part, portrait, single).toDataURL();
     img.alt = part.row.name + " · " + part.count + " × " + part.row.itemCode;
     return img;
   }
@@ -324,7 +325,7 @@ export function createLabels(loadCatalog, history) {
     const page = labelPageSize(job, orientation);
     pageSize.textContent = `@page { size: ${page.width}mm ${page.height}mm; margin: 0; }`;
     const pages = document.createDocumentFragment();
-    if (job.compact) {
+    if (job.layout) {
       let last, sheet;
       for (const part of pagesFor(job,copies)) {
         if (last?.row !== part.row || last.count !== part.count) {
@@ -360,7 +361,7 @@ export function createLabels(loadCatalog, history) {
       if (!printJob) return;
       const page = labelPageSize(printJob, selected());
       desktopPrint.querySelector("#print-stock").textContent = page.width + " × " + page.height + " mm";
-      const sheets = printJob.compact ? pagesFor(printJob,copies.validity.valid ? copies.value : printJob.values.copies) : [];
+      const sheets = printJob.layout ? pagesFor(printJob,copies.validity.valid ? copies.value : printJob.values.copies) : [];
       desktopPrint.querySelector("#sheet-pages").hidden = sheets.length < 2;
       if (sheets.length) {
         sheetIndex = Math.min(sheets.length-1, Math.max(sheetIndex,0));
@@ -373,7 +374,7 @@ export function createLabels(loadCatalog, history) {
     }
     prev.onclick = () => { sheetIndex--; showSheet(); };
     next.onclick = () => { sheetIndex++; showSheet(); };
-    copies.addEventListener("input", () => { if (printJob?.compact) showSheet(); });
+    copies.addEventListener("input", () => { if (printJob?.layout) showSheet(); });
     new ResizeObserver(fitSheet).observe(stage);
     orientation.addEventListener("change", showSheet);
     desktopPrint.addEventListener("preview-label", () => {
@@ -403,7 +404,7 @@ export function createLabels(loadCatalog, history) {
     printJob = null;
     try {
       const records = (job.pending || [job.values]).map(row=>printRecord(row,{
-        copies:Number(row.copies),width:job.width,height:job.height,compact:job.compact
+        copies:Number(row.copies),width:job.width,height:job.height,layout:job.layout
       }));
       confirmBrowserPrint(records,job.pending);
     } catch {
@@ -422,15 +423,15 @@ export function createLabels(loadCatalog, history) {
     const copies = Number(job.values.copies);
     if (desktopPrint) {
       desktopPrint.dataset.plan = JSON.stringify({
-        width:job.width,height:job.height,copies,max:job.compact ? maxStickers : 100,
-        compact:!!job.compact,pending:job.pending
+        width:job.width,height:job.height,copies,max:job.layout ? barcodeSpec(job.layout).limit : 100,
+        layout:job.layout,pending:job.pending
       });
       desktopPrint.dispatchEvent(new Event("preview-label"));
       return;
     }
     try {
       renderPrintPages(job,copies);
-      if (job.compact) await Promise.all([...printOutput.querySelectorAll("img")].map(img=>img.decode()));
+      if (job.layout) await Promise.all([...printOutput.querySelectorAll("img")].map(img=>img.decode()));
       window.print();
     } catch {
       printJob = null;
@@ -438,10 +439,10 @@ export function createLabels(loadCatalog, history) {
       status(labelStatus,"Could not prepare the print preview. Check your label details.",true);
     }
   }
-  installPending(history.pending, pending => launch({
-    ...barcodeStock,compact:true,pending,
+  installPending(history.pending, (pending,format) => launch({
+    ...barcodeStock,layout:format,pending,
     values:{name:"Pending barcodes",copies:pending.reduce((n,row)=>n+row.copies,0)}
-  }), !desktopPrint);
+  }), !desktopPrint, () => layout);
   form.addEventListener("submit", event => {
     event.preventDefault();
     const job = updatePreview();
@@ -472,16 +473,16 @@ export function createLabels(loadCatalog, history) {
     clearPreparedFile();
     for (const action of exportButtons) action.disabled = true;
     status(labelStatus, format === "pdf" ? "Preparing PDF…" : "Preparing image…");
-    const layout = element("div", "export-layout");
-    layout.setAttribute("aria-hidden", "true");
+    const exportArea = element("div", "export-layout");
+    exportArea.setAttribute("aria-hidden", "true");
     try {
       let file;
-      if (job.compact) {
+      if (job.layout) {
         file = await createBarcodeFile(pagesFor(job, job.values.copies),page,job.values.name,format);
       } else {
         const label = makeLabelPage(job, page);
-        layout.append(label);
-        document.body.append(layout);
+        exportArea.append(label);
+        document.body.append(exportArea);
         file = await createLabelFile(label, { width: page.width, height: page.height, copies: Number(job.values.copies), name: job.values.name, format });
       }
       if (revision !== labelRevision) {
@@ -505,7 +506,7 @@ export function createLabels(loadCatalog, history) {
         status(labelStatus, "The download could not be created. Try again or use Print labels.", true);
       }
     } finally {
-      layout.remove();
+      exportArea.remove();
       for (const action of exportButtons) action.disabled = false;
     }
   }
@@ -541,10 +542,9 @@ export function createLabels(loadCatalog, history) {
       autofilled = null;
       selectProduct(found || {itemCode:item.id,price:"",weight:"",hindiName:"",nutritionId:""});
       const validUnits = Number.isInteger(item.units) && item.units > 0;
-      const copies = validUnits && item.units <= 100 ? item.units : 1;
-      barcodeCopies = validUnits && item.units <= maxStickers ? item.units : 1;
-      if (compact) standardSize.copies = copies;
-      field("copies").value = compact ? barcodeCopies : copies;
+      savedCopies.set("",validUnits && item.units <= 100 ? item.units : 1);
+      for (const spec of barcodeFormats) savedCopies.set(spec.id,validUnits && item.units <= spec.limit ? item.units : 1);
+      field("copies").value = savedCopies.get(layout);
       field("batch").value = "";
       field("useBy").value = "";
       if (item.units > Number(field("copies").max)) status(sourceStatus,"This order exceeds " + field("copies").max + " copies. Choose a smaller print batch.",true);
@@ -659,14 +659,14 @@ function installHistory(history, labelStatus) {
       const row = line(results, "li", "");
       group(row, date.format(time), clock.format(time), "print-when");
       const product = group(row, item.name, [item.itemCode,item.weight,item.price && "₹"+item.price].filter(Boolean).join(" · "), "print-item");
-      const barcode = item.source.endsWith("3-up");
-      line(product, "span", barcode ? "3-up barcode" : "Batch " + item.batch);
+      const barcode = historyFormat(item);
+      line(product, "span", barcode ? barcode.title : "Batch " + item.batch);
       const job = group(row, item.printer || "Browser confirmed",
         [item.width + " × " + item.height + " mm", item.orientation].filter(Boolean).join(" · "), "print-target");
       if (item.pending) line(job, "span", "Waiting to sync", "print-waiting");
       group(row, String(item.copies), item.copies === 1 ? "label" : "labels", "print-count");
-      const sheets = Math.ceil(item.copies / 3);
-      line(row, "small", barcode ? sheets + (sheets === 1 ? " sheet" : " sheets") + " · 50 × 25 mm stickers" :
+      const sheets = barcode && Math.ceil(item.copies / barcode.slots);
+      line(row, "small", barcode ? sheets + (sheets === 1 ? " sheet" : " sheets") + " · " + barcode.size + " labels" :
         "Made " + item.manufactured + "  ·  Use by " + item.useBy, "print-dates");
     }
     results.scrollTop = 0;
@@ -737,7 +737,7 @@ function installHistory(history, labelStatus) {
     current = {record:pending ? records : first,pending};
     const total = records.reduce((sum,row)=>sum+row.copies,0);
     const title = records.length === 1 ? first.name : records.length + " products";
-    $("confirm-label-details").textContent = title + (first.batch ? " · Batch " + first.batch : " · 3-up barcode") +
+    $("confirm-label-details").textContent = title + " · " + (historyFormat(first)?.title || "Batch " + first.batch) +
       " · " + total + (total === 1 ? " label" : " labels");
     message.textContent = pending ? "Confirm only if all selected labels printed. This marks the selected rows done in Sheets." : "";
     save.textContent = pending ? "Save & mark done" : "Save to history";

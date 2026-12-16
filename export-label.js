@@ -62,11 +62,12 @@ async function stickerPng(canvas) {
 
 export async function createBarcodeFile(pages, {width,height,orientation}, name, format) {
   const portrait = orientation === 'portrait';
+  const large = pages[0].layout === '50x75';
   if (format !== 'pdf') {
-    const single = format === 'single';
+    const single = large || format === 'single';
     const canvas = barcodeImage(pages[0],portrait,single);
     const blob = await stickerPng(canvas);
-    return labelFile(blob,(single?'50x25-':'3up-')+name,'png');
+    return labelFile(blob,(large?'50x75-':single?'50x25-':'3up-')+name,'png');
   }
   await import('./jspdf.js');
   const size = [width,height];
@@ -81,5 +82,5 @@ export async function createBarcodeFile(pages, {width,height,orientation}, name,
     }
     pdf.addImage(data,'PNG',0,0,width,height,alias,'FAST');
   });
-  return labelFile(pdf.output('blob'),'3up-'+name,'pdf');
+  return labelFile(pdf.output('blob'),(large?'50x75-':'3up-')+name,'pdf');
 }

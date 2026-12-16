@@ -7,9 +7,17 @@
 .format-tools .ranges { background:white; }
 .format-tools .ranges button { transition:none; }
 #open-pending { color:var(--green); }
-#barcode-help { padding-top:18px; border-top:1px solid var(--edge); color:var(--text); }
-#barcode-help p { margin:7px 0 16px; font-size:13px; color:var(--muted); }
+#barcode-help, #large-help { padding-top:18px; border-top:1px solid var(--edge); color:var(--text); }
+#barcode-help p, #large-help p { margin:7px 0 16px; font-size:13px; color:var(--muted); }
+.pending-format { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:16px 0 8px; font-weight:600; }
+#pending-format { max-width:100%; border:1px solid var(--edge); border-radius:8px; padding:8px; background:white; font-size:14px; font-weight:400; }
+@media (max-width:600px) {
+  .format-tools .ranges { flex:1 0 100%; }
+  .format-tools .ranges button { flex:1; white-space:normal; padding:0 3px; }
+  #open-pending { width:100%; }
+}
 #labels input[readonly] { background:var(--soft); color:var(--muted); }
+#barcode-paper { grid-column:span 2; }
 #pending-labels { width:min(700px,95vw); max-height:92vh; }
 #pending-labels[open] { display:flex; flex-direction:column; }
 #pending-labels .panel-title { margin-bottom:0; }

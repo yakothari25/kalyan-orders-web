@@ -29,7 +29,7 @@
       <div class="signin-label">Kalyan <span>/</span> Operations</div>
       <div class="signin-heading">
         <h1>Daily orders</h1>
-        <span class="app-version" title="Dashboard version">v1.4.0</span>
+        <span class="app-version" title="Dashboard version">v1.5.0</span>
       </div>
       <p>View orders, assign work and track restocking with your team.</p>
       <form id="login-form">
@@ -55,7 +55,7 @@
     <div class="shell header-content">
       <div class="brand-group">
         <a class="brand" href="#overview" aria-label="Kalyan overview"><img alt="" width="37" height="37" src="logo.svg">Kalyan</a>
-        <span class="app-version" title="Dashboard version">v1.4.0</span>
+        <span class="app-version" title="Dashboard version">v1.5.0</span>
       </div>
       <nav aria-label="Dashboard">
         <a href="#overview" aria-current="page"><i data-icon="LayoutGrid"></i>Overview</a>
@@ -154,8 +154,9 @@
     <section id="labels" aria-label="Label maker" hidden>
       <div class="format-tools">
         <div class="ranges" role="group" aria-label="Label format">
-          <button type="button" id="standard-format" aria-pressed="true">Product label</button>
-          <button type="button" id="barcode-format" aria-pressed="false">3-up barcode</button>
+          <button type="button" data-layout="" id="standard-format" aria-pressed="true">Product label</button>
+          <button type="button" data-layout="3-up" id="barcode-format" aria-pressed="false">3-up barcode</button>
+          <button type="button" data-layout="50x75" id="large-format" aria-pressed="false">Large barcode</button>
         </div>
         <button type="button" class="control" id="open-pending" aria-haspopup="dialog"><i data-icon="Printer"></i>Print pending</button>
       </div>
@@ -203,11 +204,16 @@
             <p>Use 76 × 51 mm stock. Enter the number of individual labels. Any unused spaces on the last sheet stay blank.</p>
             <button type="button" class="control" data-label-export="single"><i data-icon="Download"></i>Single sticker PNG</button>
           </div>
+          <div id="large-help" hidden>
+            <strong>One 50 × 75 mm label per page</strong>
+            <p>Names wrap above the barcode. Export PNG for an upright label, or print and export PDF on 76 × 51 mm paper.</p>
+          </div>
         </section>
         <section class="panel preview-panel" aria-labelledby="preview-heading">
           <div class="panel-title"><h2 id="preview-heading">Label preview</h2><span id="label-dimensions"></span></div>
           <div id="preview-surface"><article id="preview" class="label"></article></div>
           <div class="fields print-settings">
+            <label id="barcode-paper" hidden>Paper size<input readonly value="76 × 51 mm"></label>
             <label>Width (mm)<input form="label-form" name="width" type="number" min="30" max="150" step="0.1" value="76" required></label>
             <label>Height (mm)<input form="label-form" name="height" type="number" min="35" max="200" step="0.1" value="102" required></label>
             <label><span id="copies-label">Copies</span><input form="label-form" name="copies" type="number" min="1" max="100" value="1" required></label>
@@ -243,7 +249,13 @@
       <h2 id="pending-heading">Pending barcodes</h2>
       <button type="button" class="icon-button" data-close aria-label="Close pending barcodes"><i data-icon="X"></i></button>
     </div>
-    <p class="hint">Print three 50 × 25 mm labels per 76 × 51 mm sheet. Each product starts on a new sheet. Selected rows are marked done in column G after printing is confirmed.</p>
+    <label class="pending-format">Format
+      <select id="pending-format">
+        <option value="3-up">3-up barcode · 50 × 25 mm</option>
+        <option value="50x75">Large barcode · 50 × 75 mm</option>
+      </select>
+    </label>
+    <p class="hint" id="pending-hint"></p>
     <div class="pending-tools">
       <label><input id="pending-all" type="checkbox"> Select all</label>
       <button type="button" id="pending-refresh" class="control"><i data-icon="RefreshCw"></i>Refresh</button>

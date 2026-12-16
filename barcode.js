@@ -3,29 +3,41 @@ import { code128 } from './label.js';
 export const barcodeStock = {width:76, height:51};
 export const maxSheets = 300;
 export const maxStickers = maxSheets * 3;
+export const barcodeFormats = [
+  {id:'3-up',title:'3-up barcode',size:'50 × 25 mm',slots:3,limit:maxStickers,tabs:['Sheet1','Sheet3']},
+  {id:'50x75',title:'Large barcode',size:'50 × 75 mm',slots:1,limit:maxSheets,tabs:['Sheet1']}
+];
+export function barcodeSpec(layout='3-up') {
+  const spec = barcodeFormats.find(f=>f.id===layout);
+  if (!spec) throw new Error('Select a barcode format.');
+  return spec;
+}
 const px = mm => Math.round(mm * 300 / 25.4);
 
-export function barcodeProblem(row) {
+export function barcodeProblem(row, layout) {
+  const {limit,slots} = barcodeSpec(layout);
   if (!row.name || !row.itemCode || [row.name,row.hindiName,row.itemCode].some(value=>
     /^(#N\/A|#REF!|#DIV\/0!|#VALUE!|#NAME\?|#NUM!|#ERROR!|#NULL!)$/i.test(value) || /[\x00-\x1f]/.test(value))) return 'Check product and item code.';
   if (!/^\d+(\.\d{1,2})?$/.test(row.price) || !Number.isFinite(Number(row.price))) return 'Check MRP.';
-  if (!Number.isInteger(row.copies) || row.copies < 1 || row.copies > maxStickers) return 'Use 1–'+maxStickers+' labels.';
+  if (!Number.isInteger(row.copies) || row.copies < 1 || row.copies > limit) return 'Use 1–'+limit+' labels.';
   if ([row.name,row.hindiName,row.itemCode,row.price].some(value=>value?.length>160)) return 'Shorten the product details.';
   try {
-    if (46 / code128(row.itemCode).length < 0.19) return 'Code too long for a 50 mm label.';
+    if ((slots===1 ? 42 : 46) / code128(row.itemCode).length < 0.19) return 'Code too long for a 50 mm label.';
   } catch { return 'Check the barcode characters.'; }
   return '';
 }
 
 // Each product starts on fresh stock. An incomplete last page has blank slots.
-export function barcodePlan(rows) {
+export function barcodePlan(rows, layout='3-up') {
+  const {slots,tabs} = barcodeSpec(layout);
   const pages = [];
   for (const row of rows) {
-    const error = barcodeProblem(row);
+    if (row.tab && !tabs.includes(row.tab)) throw new Error('Check the source sheet for this barcode format.');
+    const error = barcodeProblem(row,layout);
     if (error) throw new Error(error);
-    for (let left=row.copies; left>0; left-=3) {
+    for (let left=row.copies; left>0; left-=slots) {
       if (pages.length >= maxSheets) throw new Error('Select up to '+maxSheets+' sheets at a time.');
-      pages.push({row, count:Math.min(3,left)});
+      pages.push({row,layout,count:Math.min(slots,left)});
     }
   }
   return pages;
@@ -42,36 +54,90 @@ function canvas(width,height) {
   return ctx;
 }
 
-function sticker(row) {
+const font = (size,bold) => (bold?'bold ':'')+size+'px Arial, "Nirmala UI", Mangal, sans-serif';
+
+function text(ctx,value,x,y,size,align,limit,bold=false) {
+  ctx.textAlign = align;
+  ctx.textBaseline = 'middle';
+  do {
+    ctx.font = font(size,bold);
+    if (ctx.measureText(value).width <= limit) break;
+  } while (--size >= 19);
+  if (size < 19) throw new Error('Shorten the text to fit the 50 mm barcode label.');
+  ctx.fillText(value,x,y);
+}
+
+function drawBars(ctx,code,pad,top,height) {
+  const bars = code128(code);
+  const unit = (ctx.canvas.width - 2*pad)/bars.length;
+  for (let i=0;i<bars.length;i++) {
+    if (bars[i]==='1') ctx.fillRect(pad+Math.round(i*unit),top,Math.round((i+1)*unit)-Math.round(i*unit),height);
+  }
+}
+
+// Wrap at spaces using the actual font width. Shrink a long word as a unit
+// so that Devanagari combining marks stay with their letters.
+function wrapName(ctx,value,width,characters) {
+  const lines = [];
+  for (const word of value.trim().split(/\s+/)) {
+    const line = lines.at(-1);
+    const candidate = line ? line+' '+word : word;
+    if (line && candidate.length<=characters && ctx.measureText(candidate).width<=width) {
+      lines[lines.length-1] = candidate;
+    } else lines.push(word);
+  }
+  return lines;
+}
+
+function largeSticker(row) {
+  const ctx = canvas(50,75);
+  const center = ctx.canvas.width/2, pad = px(4), inner = ctx.canvas.width-2*pad;
+  const top = px(6), barTop = px(29);
+  // Reserve a fixed band for the barcode and its quiet zones, even for long names.
+  let size = 48, lines, step;
+  for (;size>=26;size-=2) {
+    ctx.font = font(size,true);
+    lines = wrapName(ctx,row.name,inner,18).map(value=>({value,bold:true}));
+    if (row.hindiName) {
+      ctx.font = font(size,false);
+      lines.push(...wrapName(ctx,row.hindiName,inner,20).map(value=>({value,bold:false})));
+    }
+    step = Math.ceil(size*1.24);
+    if (lines.length*step<=barTop-top-px(2) && lines.every(({value,bold})=>{
+      ctx.font = font(size,bold);
+      return ctx.measureText(value).width<=inner;
+    })) break;
+  }
+  if (size<26) throw new Error('Shorten the name to fit the 50 × 75 mm label.');
+  lines.forEach(({value,bold},i)=>text(ctx,value,center,top+step*(i+0.5),size,'center',inner,bold));
+  drawBars(ctx,row.itemCode,pad,barTop,px(15));
+  text(ctx,row.itemCode,center,px(48),36,'center',inner);
+  text(ctx,'MRP: ₹'+Number(row.price).toFixed(2),center,px(59),42,'center',inner,true);
+  return ctx.canvas;
+}
+
+function sticker(row,layout) {
+  if (layout==='50x75') return largeSticker(row);
   const ctx = canvas(50,25);
   const w = ctx.canvas.width, pad = px(2), inner = w - 2*pad;
-  function text(value,x,y,size,align,limit,bold=false) {
-    ctx.textAlign = align;
-    ctx.textBaseline = 'middle';
-    do {
-      ctx.font = (bold?'bold ':'')+size+'px Arial, "Nirmala UI", Mangal, sans-serif';
-      if (ctx.measureText(value).width <= limit) break;
-    } while (--size >= 19);
-    if (size < 19) throw new Error('Shorten the text to fit the 50 mm barcode label.');
-    ctx.fillText(value,x,y);
-  }
-  text(row.name,w/2,row.hindiName?39:56,30,'center',inner);
-  if (row.hindiName) text(row.hindiName,w/2,80,36,'center',inner);
-  const bars = code128(row.itemCode);
-  const unit = inner/bars.length;
-  for (let i=0;i<bars.length;i++) {
-    if (bars[i]==='1') ctx.fillRect(pad+Math.round(i*unit),112,Math.round((i+1)*unit)-Math.round(i*unit),106);
-  }
-  text(row.itemCode,pad,251,27,'left',inner*0.51);
-  text('MRP: ₹'+Number(row.price).toFixed(2),w-pad,251,33,'right',inner*0.46,true);
+  text(ctx,row.name,w/2,row.hindiName?39:56,30,'center',inner);
+  if (row.hindiName) text(ctx,row.hindiName,w/2,80,36,'center',inner);
+  drawBars(ctx,row.itemCode,pad,112,106);
+  text(ctx,row.itemCode,pad,251,27,'left',inner*0.51);
+  text(ctx,'MRP: ₹'+Number(row.price).toFixed(2),w-pad,251,33,'right',inner*0.46,true);
   return ctx.canvas;
 }
 
 // Render directly in 300 dpi printer coordinates, with 2 px cut lines.
-export function barcodeImage({row,count}, portrait=false, single=false) {
-  const label = sticker(row);
+export function barcodeImage({row,count,layout}, portrait=false, single=false) {
+  const label = sticker(row,layout);
   if (single) return label;
   const ctx = portrait ? canvas(51,76) : canvas(76,51);
+  if (layout==='50x75') {
+    if (!portrait) { ctx.translate(0,ctx.canvas.height); ctx.rotate(-Math.PI/2); }
+    ctx.drawImage(label,Math.round((px(51)-label.width)/2),Math.round((px(76)-label.height)/2));
+    return ctx.canvas;
+  }
   if (portrait) { ctx.translate(ctx.canvas.width,0); ctx.rotate(Math.PI/2); }
   const gap = 2;
   const x = Math.round((px(76)-3*label.height-2*gap)/2);
@@ -90,19 +156,18 @@ export function barcodeImage({row,count}, portrait=false, single=false) {
   return ctx.canvas;
 }
 
-const tabs = ['Sheet1','Sheet3'];
 const clean = value => String(value ?? '').trim();
 const key = row => row.tab + '/' + row.row;
-function parseRow(tab, row, cells) {
+function parseRow(tab, row, cells, layout) {
   const [name='',hindiName='',itemCode='',price='',qty=''] = cells.map(clean);
   const number = value => /^\d{1,3}(?:,\d\d)*,\d{3}(?:\.\d+)?$/.test(value) ? value.replaceAll(',','') : value;
   const quantity = number(qty);
   const entry = {tab,row,name,hindiName:hindiName || '',itemCode,
     price:number(price.replace(/^₹\s*/,'')),copies:/^\d+(\.0+)?$/.test(quantity) ? Number(quantity) : 0};
-  return {...entry,problem:barcodeProblem(entry)};
+  return {...entry,problem:barcodeProblem(entry,layout)};
 }
 
-export function checkPending(selected,latest) {
+export function checkPending(selected,latest,layout) {
   if (!Array.isArray(selected) || !selected.length || selected.length>100 ||
       new Set(selected.map(key)).size!==selected.length) throw new Error('Select 1–100 different products.');
   const current = new Map(latest.rows.map(r=>[key(r),r]));
@@ -113,12 +178,13 @@ export function checkPending(selected,latest) {
     }
     return actual;
   });
-  barcodePlan(verified);
+  barcodePlan(verified,layout);
   return verified;
 }
 
 export function barcodeQueue(metadata,read,batch) {
-  async function load() {
+  async function load(layout) {
+    const {tabs} = barcodeSpec(layout);
     const book = await metadata();
     const sheets = tabs.map(title=>book.find(t=>t.properties.title===title)?.properties).filter(Boolean);
     if (!sheets.length) throw new Error('Barcode sheet missing.');
@@ -134,16 +200,16 @@ export function barcodeQueue(metadata,read,batch) {
       }
       items.forEach((cells,i)=>{
         if (clean(cells[6]).toLowerCase() !== 'pending') return;
-        rows.push({...parseRow(sheet.title,i+2,cells),status:String(cells[6]),sheetId:sheet.sheetId});
+        rows.push({...parseRow(sheet.title,i+2,cells,layout),status:String(cells[6]),sheetId:sheet.sheetId});
       });
     });
     return {rows,skipped};
   }
-  async function check(selected) {
-    return checkPending(selected,await load());
+  async function check(selected,layout) {
+    return checkPending(selected,await load(layout),layout);
   }
-  async function complete(selected) {
-    const verified = await check(selected);
+  async function complete(selected,layout) {
+    const verified = await check(selected,layout);
     const response = await batch(verified.map(row=>({findReplace:{
       find:row.status,replacement:'done',matchCase:true,matchEntireCell:true,includeFormulas:false,
       range:{sheetId:row.sheetId,startRowIndex:row.row-1,endRowIndex:row.row,startColumnIndex:6,endColumnIndex:7}
@@ -154,13 +220,14 @@ export function barcodeQueue(metadata,read,batch) {
   return {load,check,complete};
 }
 
-export function installPending(load, preview, verifyBeforePreview) {
+export function installPending(load, preview, verifyBeforePreview, currentLayout) {
   const $ = id=>document.getElementById(id);
   const dialog = $('pending-labels'), list = $('pending-list'), all = $('pending-all');
   const refresh = $('pending-refresh'), send = $('pending-print'), state = $('pending-state');
+  const format = $('pending-format');
   let rows = [];
   let session = 0;
-  dialog.addEventListener('close',()=>{ session++; });
+  dialog.addEventListener('close',()=>{ if (!dialog.open) session++; });
   const checks = () => [...list.querySelectorAll('input:not(:disabled)')];
   const chosen = () => checks().filter(c=>c.checked).map(c=>rows[Number(c.value)]);
   function totals() {
@@ -169,28 +236,36 @@ export function installPending(load, preview, verifyBeforePreview) {
     all.checked = !!selected.length && selected.length===checks().length;
     all.indeterminate = !!selected.length && !all.checked;
     const count = selected.reduce((n,r)=>n+r.copies,0);
-    const pages = selected.reduce((n,r)=>n+Math.ceil(r.copies/3),0);
+    const {slots} = barcodeSpec(format.value);
+    const pages = selected.reduce((n,r)=>n+Math.ceil(r.copies/slots),0);
     const large = selected.length>100 || pages>maxSheets;
     $('pending-total').textContent = large ? 'Select up to 100 rows and '+maxSheets+' sheets.' :
       count+(count===1?' label':' labels')+' · '+pages+(pages===1?' sheet':' sheets');
     send.disabled = !count || large;
   }
   async function reload() {
-    if (refresh.disabled) return;
-    refresh.disabled = true;
+    const current = ++session;
+    const {id,slots,tabs} = barcodeSpec(format.value);
+    $('pending-hint').textContent = (slots===1 ?
+      'Print one 50 × 75 mm label per 76 × 51 mm sheet from Sheet1.' :
+      'Print three 50 × 25 mm labels per 76 × 51 mm sheet. Each product starts on a new sheet.') +
+      ' Selected rows are marked done in column G after printing is confirmed.';
+    refresh.disabled = format.disabled = true;
+    list.inert = false;
     state.textContent = 'Reading pending rows from Google Sheets…';
     state.dataset.error = 'false';
     list.replaceChildren();
     totals();
     try {
-      const result = await load();
+      const result = await load(id);
+      if (session!==current) return;
       rows = result.rows;
       state.textContent = rows.length ? rows.length+(rows.length===1?' pending product':' pending products') :
-        'No pending labels. Set column G to pending on Sheet1 or Sheet3, then refresh.';
+        'No pending labels. Set column G to pending on '+tabs.join(' or ')+', then refresh.';
       if (result.skipped.length) state.textContent += ' Check column headers on '+result.skipped.join(', ')+'.';
       rows.forEach((row,i)=>{
         if (!row.problem) {
-          try { sticker(row); } catch (error) { row.problem = error.message; }
+          try { sticker(row,id); } catch (error) { row.problem = error.message; }
         }
         const label = document.createElement('label'), check = document.createElement('input');
         check.type = 'checkbox';
@@ -213,33 +288,44 @@ export function installPending(load, preview, verifyBeforePreview) {
         list.append(label);
       });
     } catch {
+      if (session!==current) return;
       state.dataset.error = 'true';
       state.textContent = 'Could not read pending labels. Check your sheet access and refresh.';
-    } finally { refresh.disabled = false; totals(); }
+    } finally {
+      if (session===current) { refresh.disabled = format.disabled = false; totals(); }
+    }
   }
   list.onchange = totals;
   all.onchange = ()=>{ for (const check of checks()) check.checked = all.checked; totals(); };
-  $('open-pending').onclick = ()=>{ dialog.showModal(); reload(); };
-  refresh.onclick = reload;
+  $('open-pending').onclick = ()=>{
+    format.value = currentLayout() || '3-up';
+    dialog.showModal();
+    reload();
+  };
+  format.onchange = refresh.onclick = reload;
   send.onclick = async ()=>{
     const selected = chosen();
+    const layout = format.value;
     if (verifyBeforePreview) {
       const current = session;
-      send.disabled = refresh.disabled = all.disabled = list.inert = true;
+      send.disabled = refresh.disabled = format.disabled = all.disabled = list.inert = true;
       state.textContent = 'Checking quantities in Google Sheets…';
       try {
-        checkPending(selected,await load());
+        checkPending(selected,await load(layout),layout);
       } catch {
+        if (session!==current) return;
         state.dataset.error = 'true';
         state.textContent = 'Could not verify the selection. Refresh and review the pending rows.';
         return;
       } finally {
-        refresh.disabled = list.inert = false;
-        totals();
+        if (session===current) {
+          refresh.disabled = format.disabled = list.inert = false;
+          totals();
+        }
       }
       if (!dialog.open || session!==current) return;
     }
     dialog.close();
-    preview(selected);
+    preview(selected,layout);
   };
 }

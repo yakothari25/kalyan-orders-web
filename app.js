@@ -65,9 +65,9 @@ const labels = createLabels(async () => {
     if (!response.ok) throw new Error('Print history unavailable.');
     return response.json();
   },
-  async pending() {
-    if (hosted) return hosted.pendingLabels();
-    const response = await fetch('/api/pending-labels',{cache:'no-store'});
+  async pending(layout) {
+    if (hosted) return hosted.pendingLabels(layout);
+    const response = await fetch('/api/pending-labels?layout='+encodeURIComponent(layout),{cache:'no-store'});
     if (!response.ok) throw new Error('Pending labels unavailable.');
     return response.json();
   },

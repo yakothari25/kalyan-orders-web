@@ -1,4 +1,4 @@
-import { maxStickers } from './barcode.js';
+import { barcodeFormats, barcodeStock } from './barcode.js';
 
 // Only printed product details are shared. Keep the rest of the form and CSVs local.
 export const historyTitle = 'Label Print History';
@@ -10,7 +10,11 @@ const columns = [
   ['width','Width (mm)',115], ['height','Height (mm)',115], ['id','Print ID',325]
 ];
 
-export function printRecord(values, {copies, printer, orientation, width, height, compact}, now = new Date()) {
+export function historyFormat(row) {
+  return barcodeFormats.find(f=>row?.source==='Desktop · '+f.id || row?.source==='Browser · '+f.id);
+}
+
+export function printRecord(values, {copies, printer, orientation, width, height, layout}, now = new Date()) {
   const time = new Date(now.getTime()+19800000).toISOString().slice(0,19).replace('T',' ');
   const field = key => String(values[key] ?? '').trim();
   const landscape = orientation === 'landscape';
@@ -18,7 +22,7 @@ export function printRecord(values, {copies, printer, orientation, width, height
   const record = {
     id:crypto.randomUUID(), time, name:field('name'), itemCode:field('itemCode'), batch:field('batch'),
     copies, weight:field('weight'), price:field('price'), manufactured:field('manufactured'), useBy:field('useBy'),
-    source:(printer ? 'Desktop' : 'Browser') + (compact ? ' · 3-up' : ''), printer:printer || '',
+    source:(printer ? 'Desktop' : 'Browser') + (layout ? ' · '+layout : ''), printer:printer || '',
     orientation:printer ? (landscape ? 'Landscape' : 'Portrait') : '',
     width:rotate ? height : width, height:rotate ? width : height
   };
@@ -27,15 +31,16 @@ export function printRecord(values, {copies, printer, orientation, width, height
 }
 
 function valid(row) {
-  const compact = ['Desktop · 3-up','Browser · 3-up'].includes(row?.source);
+  const format = historyFormat(row);
+  const suffix = format ? ' · '+format.id : '';
   return row && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(row.id) && /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/.test(row.time) &&
     Number.isFinite(Date.parse(row.time.replace(' ','T')+'+05:30')) &&
     row.name && row.itemCode && row.price &&
-    (compact ? Math.min(row.width,row.height)===51 && Math.max(row.width,row.height)===76 :
+    (format ? Math.min(row.width,row.height)===barcodeStock.height && Math.max(row.width,row.height)===barcodeStock.width :
       row.batch && row.weight && [row.manufactured,row.useBy].every(date=>/^\d{4}-\d\d-\d\d$/.test(date))) &&
-    ((row.source === (compact?'Desktop · 3-up':'Desktop') && row.printer && ['Landscape','Portrait'].includes(row.orientation)) ||
-     (row.source === (compact?'Browser · 3-up':'Browser') && !row.printer && !row.orientation)) &&
-    Number.isInteger(row.copies) && row.copies >= 1 && row.copies <= (compact ? maxStickers : 100) &&
+    ((row.source === 'Desktop'+suffix && row.printer && ['Landscape','Portrait'].includes(row.orientation)) ||
+     (row.source === 'Browser'+suffix && !row.printer && !row.orientation)) &&
+    Number.isInteger(row.copies) && row.copies >= 1 && row.copies <= (format?.limit ?? 100) &&
     [row.width,row.height].every(n => Number.isFinite(n) && n>=30 && n<=200) &&
     columns.every(([key]) => ['copies','width','height'].includes(key) ||
       (typeof row[key] === 'string' && row[key].length <= 500 && !/[\x00-\x1f]/.test(row[key])));
@@ -107,13 +112,15 @@ export function printHistoryStore(metadata, readRanges, batch) {
   }
   async function confirm(record, pending, queue) {
     const rows = Array.isArray(record) ? record : [record];
-    if (!rows.length || rows.length>100 || rows.some(r=>!['Browser','Browser · 3-up'].includes(r?.source)))
+    const format = historyFormat(rows[0]);
+    const source = format ? 'Browser · '+format.id : 'Browser';
+    if (!rows.length || rows.length>100 || rows.some(r=>r?.source!==source))
       throw new Error('Expected a browser print confirmation.');
-    if (pending && (!queue || pending.length!==rows.length || rows.some((r,i)=>r.source!=='Browser · 3-up' ||
+    if (pending && (!format || !queue || pending.length!==rows.length || rows.some((r,i)=>!format.tabs.includes(pending[i]?.tab) ||
       ['name','itemCode','price','copies'].some(k=>r[k]!==pending[i][k])))) throw new Error('Incorrect pending labels.');
     await append(rows);
     if (pending) {
-      try { await queue.complete(pending); }
+      try { await queue.complete(pending,format.id); }
       catch { return {ok:true,queueError:true}; }
     }
     return {ok:true};
@@ -125,7 +132,7 @@ export function filterPrintHistory(entries, query, day) {
   const terms = query.toLowerCase().trim().split(/\s+/);
   return entries.filter(entry=>{
     if (day && entry.time.slice(0,10)!==day) return false;
-    const fields = [entry.name,entry.itemCode,entry.batch,entry.weight,entry.source,entry.printer].join(' ').toLowerCase();
+    const fields = [entry.name,entry.itemCode,entry.batch,entry.weight,entry.source,entry.printer,historyFormat(entry)?.title].join(' ').toLowerCase();
     return terms.every(term=>fields.includes(term));
   }).sort((a,b)=>b.time.localeCompare(a.time));
 }
