@@ -140,7 +140,7 @@ function largeSticker(row,dpi) {
   if (size<26) throw new Error('Shorten the name to fit the 50 × 75 mm label.');
   lines.forEach(({value,bold},i)=>text(ctx,value,center,top+step*(i+0.5),size,'center',inner,bold));
   text(ctx,row.itemCode,center,px(48),36,'center',inner);
-  text(ctx,'MRP: ₹'+Number(row.price).toFixed(2),center,px(59),42,'center',inner,true);
+  text(ctx,'MRP: ₹'+Number(row.price).toFixed(2),center,px(64),42,'center',inner,true);
   ctx.resetTransform();
   for (const [start,width] of largeBarcodeRuns(row.itemCode,ctx.canvas.width)) {
     ctx.fillRect(start,px(29,dpi),width,px(15,dpi));
