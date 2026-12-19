@@ -3,6 +3,7 @@ export const restock = ['Out of stock', 'Ordered', 'Partially restocked', 'Resto
 export const jobKey = item => item.time + ':' + item.id;
 export const normalized = name => name.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
 export const stockKey = (id, name) => id ? 'item:' + id : 'name:' + normalized(name);
+export const isShortage = item => Boolean(item && item.status !== 'Restocked');
 
 // Multiple jobs can share one stock record. Preserve the same keys used on the Stock tab.
 export function stockProducts(items) {
@@ -15,8 +16,7 @@ export function stockProducts(items) {
 }
 
 export function stockDefaults(current, reporting) {
-  const open = current && current.status !== 'Restocked';
-  const newShortage = !current || (reporting && !open);
+  const newShortage = !current || (reporting && !isShortage(current));
   return {
     status:newShortage ? 'Out of stock' : current.status,
     expected:newShortage ? '' : current.expected,
@@ -52,9 +52,11 @@ export function attachWork(data) {
     const key = jobKey(row);
     const ambiguous = counts.get(key) > 1;
     const latest = ambiguous ? undefined : work.get(key)?.[0];
+    // A shortage fills an unset status only while the product is waiting for stock.
+    const product = stock.get(stockKey(row.id,row.name))?.[0];
     Object.assign(row, {
       key, ambiguous, version: latest?.version || '',
-      workers: latest?.workers || [], status: latest?.status || 'No status'
+      workers: latest?.workers || [], status: latest?.status || (isShortage(product) ? 'Shortage' : 'No status')
     });
   }
   return { work, stock, directory: names((data.jobs || []).flatMap(j => j.workers)).sort((a,b) => a.localeCompare(b)) };

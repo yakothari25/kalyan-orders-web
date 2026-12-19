@@ -1,4 +1,4 @@
-import { attachWork, names, normalized, stages, restock, stockKey, stockProducts, stockDefaults } from './work-model.js';
+import { attachWork, names, normalized, stages, restock, stockKey, stockProducts, stockDefaults, isShortage } from './work-model.js';
 import { money, number, dayLabel } from './charts.js';
 
 const $ = selector => document.querySelector(selector);
@@ -7,7 +7,7 @@ const dateTime = version => new Date(version.slice(0,24)).toLocaleString('en-IN'
 });
 const statusColors = {
   'Under manufacturing':'blue', 'Under packaging':'purple', 'Ready to deliver':'amber',
-  'Completed':'green', 'Out of stock':'red', 'Ordered':'blue', 'Partially restocked':'amber', 'Restocked':'green'
+  'Completed':'green', 'Shortage':'red', 'Out of stock':'red', 'Ordered':'blue', 'Partially restocked':'amber', 'Restocked':'green'
 };
 
 export const jobColumns = [
@@ -55,6 +55,8 @@ export function createWork({ state, esc, icon, pretty, thumb, resetTable, adopt,
         notice('Selected jobs changed. Review them and select again.');
         break;
       }
+      if (!matches(fresh)) chosen.delete(item.key);
+      else chosen.set(item.key,fresh);
     }
   }
   function configure() {
@@ -81,7 +83,7 @@ export function createWork({ state, esc, icon, pretty, thumb, resetTable, adopt,
     }
     if (jobs || stock) {
       const rows = stock ? state.inventory : state.selected;
-      const values = stock ? restock : ['No status', ...stages];
+      const values = stock ? restock : ['No status', 'Shortage', ...stages];
       $('#workflow-counts').innerHTML = ['', ...values].map(s => pill(s, s ? rows.filter(r => r.status === s).length : rows.length, filter === s)).join('');
     }
   }
@@ -113,7 +115,7 @@ export function createWork({ state, esc, icon, pretty, thumb, resetTable, adopt,
       return `<button class="product-cell" title="${esc(item.name)}">
         ${thumb(item.name)}<span class="job-title"><span class="product-name">${esc(pretty(item.name))}</span>
         <small>${esc(meta)}</small>
-        ${shortage && shortage.status !== 'Restocked' ? '<small class="shortage-label">' + esc(shortage.status) + '</small>' : ''}
+        ${isShortage(shortage) ? '<small class="shortage-label">' + esc(shortage.status) + '</small>' : ''}
         ${job ? '<small class="compact-workers">' + esc(item.workers.join(', ') || 'Unassigned') + '</small>' : ''}
         </span></button>`;
     }
@@ -384,7 +386,7 @@ export function createWork({ state, esc, icon, pretty, thumb, resetTable, adopt,
     const products = stockProducts(items);
     const stockInfo = $('#job-stock-info');
     const current = products.length === 1 && lookup(products[0]);
-    if (current && current.status !== 'Restocked') {
+    if (isShortage(current)) {
       stockInfo.textContent = 'Stock · ' + current.status + (current.expected ? ' · Expected ' + dayLabel(current.expected,true) : '');
       stockInfo.hidden = false;
     }
