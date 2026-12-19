@@ -1,4 +1,4 @@
-import { attachWork, names, normalized, stages, restock, stockKey } from './work-model.js';
+import { attachWork, names, normalized, stages, restock, stockKey, stockProducts, stockDefaults } from './work-model.js';
 import { money, number, dayLabel } from './charts.js';
 
 const $ = selector => document.querySelector(selector);
@@ -161,7 +161,7 @@ export function createWork({ state, esc, icon, pretty, thumb, resetTable, adopt,
   $('#new-order').onclick = addOrder;
 
   function history(events, job) {
-    $('#history').innerHTML = `<h3>${job ? 'Assignment & status history' : 'Restock history'}</h3>` +
+    $(job ? '#history' : '#stock-history').innerHTML = `<h3>${job ? 'Assignment & status history' : 'Restock history'}</h3>` +
       (events?.length ? `<ol>${events.map(event => `<li>
         <div>${badge(event.status)}<time>${esc(dateTime(event.version))} IST</time></div>
         ${job ? '<b>' + esc(event.workers.join(', ') || 'Unassigned') + '</b>' : event.expected ? '<b>Expected ' + esc(dayLabel(event.expected,true)) + '</b>' : ''}
@@ -171,17 +171,19 @@ export function createWork({ state, esc, icon, pretty, thumb, resetTable, adopt,
   function intro(row, subtitle) {
     return `<div class="detail-intro">${thumb(row.name)}<div><b>${esc(pretty(row.name))}</b><small>${esc(subtitle)}</small></div></div>`;
   }
-  const note = '<label>Note <span class="muted">(optional)</span><textarea id="change-note" maxlength="500" rows="2" placeholder="Add a note to the history"></textarea></label>';
-  const actions = label => `<p class="error" role="alert" hidden></p><div class="actions"><button type="button" class="control cancel-edit">Cancel</button>
-    <button class="control primary" id="save-work" ${available() ? '' : 'disabled'}>${label}</button></div>`;
+  const note = id => `<label>Note <span class="muted">(optional)</span><textarea id="${id}" name="note" maxlength="500" rows="2" placeholder="Add a note to the history"></textarea></label>`;
+  const actions = (label,id='save-work') => `<p class="error" role="alert" hidden></p><div class="actions"><button type="button" class="control cancel-edit">Cancel</button>
+    <button class="control primary" id="${id}" ${available() ? '' : 'disabled'}>${label}</button></div>`;
 
-  function show(title, getInput) {
-    $('#edit-heading').textContent = title;
+  function show(title, getInput, dialog = $('#editor'), onSaved) {
+    const form = dialog.querySelector('form');
+    dialog.querySelector('h2').textContent = title;
+    dialog.oncancel = e => { if (saving) e.preventDefault(); };
     form.querySelector('.cancel-edit').onclick = () => dialog.close();
     form.onsubmit = async e => {
       e.preventDefault();
       if (saving) return;
-      const error = form.querySelector('.error'), save = $('#save-work'), previous = save.textContent;
+      const error = form.querySelector('.error'), save = form.querySelector('.actions .primary'), previous = save.textContent;
       if (!available()) {
         error.textContent = 'Reconnect to Google Sheets to save changes.';
         error.hidden = false;
@@ -197,14 +199,15 @@ export function createWork({ state, esc, icon, pretty, thumb, resetTable, adopt,
       let payload;
       try {
         payload = getInput();
-        if ($('#change-note')) payload.note = $('#change-note').value.trim();
+        if (form.elements.note) payload.note = form.elements.note.value.trim();
         const result = hosted ? await hosted.save(payload) : await saveLocal(payload);
         const added = payload.kind === 'order' && result.rows.find(r =>
           r.id === payload.id && r.time === Date.parse(payload.ordered + 'Z'));
-        clear();
+        if (!onSaved) clear();
         adopt(result,added);
         dialog.close();
-        notice(added ? 'Order added · Sheet row ' + added.row : 'Saved to Google Sheets');
+        if (onSaved) onSaved(payload);
+        else notice(added ? 'Order added · Sheet row ' + added.row : 'Saved to Google Sheets');
       } catch (err) {
         const target = payload?.kind === 'order' ? 'Orders' : 'the history';
         error.textContent = err instanceof TypeError || err instanceof SyntaxError ? 'Could not confirm the save. Refresh and check ' + target + ' before trying again.' : err.message;
@@ -223,10 +226,9 @@ export function createWork({ state, esc, icon, pretty, thumb, resetTable, adopt,
       form.querySelector('.error').textContent = 'Reconnect to Google Sheets to save changes.';
       form.querySelector('.error').hidden = false;
     }
-    dialog.showModal();
+    if (!dialog.open) dialog.showModal();
     dialog.scrollTop = 0;
   }
-  dialog.oncancel = e => { if (saving) e.preventDefault(); };
 
   function addOrder() {
     if (!available()) return;
@@ -360,9 +362,14 @@ export function createWork({ state, esc, icon, pretty, thumb, resetTable, adopt,
     const subtitle = single ? 'Row ' + row.row + ' · ' + dayLabel(row.day,true) + ' · Qty ' + (row.units ?? '—') : '';
     const list = single ? intro(row,subtitle) : `<details><summary>Review ${items.length} selected jobs</summary>
       <ul>${items.map(i=>`<li>#${i.row} · ${esc(pretty(i.name))} · Qty ${i.units ?? '—'}</li>`).join('')}</ul></details>`;
-    form.innerHTML = list + `<label>Order status<select id="job-stage">
+    form.innerHTML = list + `<div class="product-label job-status-label">
+        <label for="job-stage">Order status</label>
+        <button id="job-shortage" class="text-link" type="button" aria-haspopup="dialog" ${available() ? '' : 'disabled'}>${icon('Boxes')} Report shortage</button>
+      </div>
+      <select id="job-stage">
       ${single ? '' : '<option value="">Keep each status</option>'}
-      ${options(stages,single ? row.status : '')}</select></label>
+      ${options(stages,single ? row.status : '')}</select>
+      <p id="job-stock-info" class="hint" role="status" hidden></p>
       ${single ? '' : `<label>Assignment<select id="assignment-mode">
       <option value="add">Add workers to each job</option><option value="replace">Replace all assigned workers</option>
       <option value="keep">Keep each team</option><option value="clear">Unassign all workers</option></select></label>`}
@@ -373,7 +380,21 @@ export function createWork({ state, esc, icon, pretty, thumb, resetTable, adopt,
         <div id="suggested"></div>
         <p class="hint">${single ? 'Remove a name to unassign that worker.' : 'Leave the names blank to update status only.'}</p>
       </div>
-      ${note}${actions(single ? 'Save job' : 'Save ' + items.length + ' jobs')}`;
+      ${note('change-note')}${actions(single ? 'Save job' : 'Save ' + items.length + ' jobs')}`;
+    const products = stockProducts(items);
+    const stockInfo = $('#job-stock-info');
+    const current = products.length === 1 && lookup(products[0]);
+    if (current && current.status !== 'Restocked') {
+      stockInfo.textContent = 'Stock · ' + current.status + (current.expected ? ' · Expected ' + dayLabel(current.expected,true) : '');
+      stockInfo.hidden = false;
+    }
+    $('#job-shortage').onclick = () => {
+      if (saving || !available()) return;
+      editStock(null,products, saved => {
+        stockInfo.textContent = 'Stock saved · ' + saved.name + ' · ' + saved.status;
+        stockInfo.hidden = false;
+      });
+    };
     const input = $('#worker-name');
     function drawTeam() {
       $('#team').innerHTML = members.map((n,i) => `<button type="button" aria-label="Remove ${esc(n)}" data-remove="${i}">${esc(n)} ${icon('X')}</button>`).join('');
@@ -411,31 +432,59 @@ export function createWork({ state, esc, icon, pretty, thumb, resetTable, adopt,
     });
   }
 
-  function editStock(item) {
-    const current = item && lookup(item);
-    const info = current || item;
+  function editStock(item, products, onSaved) {
+    const editor = $('#stock-editor'), stockForm = $('#stock-form');
+    const choose = products?.length > 1;
+    const selected = products?.length === 1 ? products[0] : item;
     const catalog = new Map();
-    for (const row of state.data.rows) {
+    if (!products && !item) for (const row of state.data.rows) {
       if (row.id) catalog.set(row.name + ' · ' + row.id, row);
     }
-    form.innerHTML = (info ? intro(info, info.id ? 'Item ID · ' + info.id : 'Name only') :
+    const product = choose ?
+      `<label>Product<select id="stock-target" required autofocus>
+        <option value="">Choose a product from the selected jobs</option>
+        ${products.map((p,i)=>`<option value="${i}">${esc(p.name)}${p.id ? ' · '+esc(p.id) : ''}</option>`).join('')}
+      </select></label>` :
+      selected ? intro(selected,selected.id ? 'Item ID · ' + selected.id : 'Name only') :
       `<label>Product<input required id="stock-product" list="catalog" autocomplete="off" maxlength="360" placeholder="Choose a product or type a new name"></label>
       <datalist id="catalog">${options([...catalog.keys()])}</datalist>
-      <p class="hint">Select a listed item to link its ID to order lines.</p>`) +
-      `<label>Restock status<select id="restock-status">${options(restock,current?.status)}</select></label>
-      <label id="expect-label">Expected restock date <span class="muted">(optional)</span><input type="date" id="expected" value="${esc(current?.expected || '')}"></label>
-      ${note}${actions(current ? 'Save update' : 'Report shortage')}`;
-    const stage = $('#restock-status');
+      <p class="hint">Select a listed item to link its ID to order lines.</p>`;
+    stockForm.innerHTML = product +
+      (products ? '<p class="hint">This updates Stock for the product. Your job changes stay open until you save them.</p>' : '') +
+      `<div id="stock-fields">
+        <label>Restock status<select id="restock-status">${options(restock)}</select></label>
+        <label id="expect-label">Expected restock date <span class="muted">(optional)</span><input type="date" id="expected"></label>
+        ${note('stock-note')}
+      </div>${actions('Report shortage','save-stock')}`;
+    const stage = $('#restock-status'), target = $('#stock-target');
+    let info, current;
     stage.onchange = () => $('#expect-label').hidden = stage.value === 'Restocked';
-    stage.onchange();
-    history(current && db.stock.get(current.key),false);
-    show(current ? 'Update stock' : 'Report shortage', () => {
+    function selectProduct() {
+      info = choose ? products[target.value] : selected;
+      current = info && lookup(info);
+      const initial = stockDefaults(current,!!products);
+      const picking = choose && !info;
+      $('#stock-heading').textContent = initial.title;
+      $('#stock-fields').hidden = picking;
+      $('#save-stock').disabled = picking || !available();
+      $('#save-stock').textContent = initial.title === 'Report shortage' ? initial.title : 'Save update';
+      stage.value = initial.status;
+      stage.onchange();
+      $('#expected').value = initial.expected;
+      $('#stock-note').value = '';
+      stockForm.querySelector('.error').hidden = true;
+      if (picking) $('#stock-history').replaceChildren();
+      else history(current && db.stock.get(current.key),false);
+    }
+    if (target) target.onchange = selectProduct;
+    selectProduct();
+    show($('#stock-heading').textContent, () => {
       const text = $('#stock-product')?.value.trim() || '';
       const chosen = info || catalog.get(text);
       const name = chosen?.name || text, id = chosen?.id || '';
       if (!current && db.stock.has(stockKey(id,name))) throw new Error('This product is already tracked. Open it on the Stock page to update its status.');
       return { kind:'stock', name, id, key:current?.key, version:current?.version || '', status:stage.value, expected:$('#expected').value };
-    });
+    },editor,onSaved);
   }
 
   function extendDetails(item, product) {

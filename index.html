@@ -29,7 +29,7 @@
       <div class="signin-label">Kalyan <span>/</span> Operations</div>
       <div class="signin-heading">
         <h1>Daily orders</h1>
-        <span class="app-version" title="Dashboard version">v1.5.2</span>
+        <span class="app-version" title="Dashboard version">v1.6.0</span>
       </div>
       <p>View orders, assign work and track restocking with your team.</p>
       <form id="login-form">
@@ -55,7 +55,7 @@
     <div class="shell header-content">
       <div class="brand-group">
         <a class="brand" href="#overview" aria-label="Kalyan overview"><img alt="" width="37" height="37" src="logo.svg">Kalyan</a>
-        <span class="app-version" title="Dashboard version">v1.5.2</span>
+        <span class="app-version" title="Dashboard version">v1.6.0</span>
       </div>
       <nav aria-label="Dashboard">
         <a href="#overview" aria-current="page"><i data-icon="LayoutGrid"></i>Overview</a>
@@ -336,10 +336,15 @@
     <div class="panel-title"><h2 id="detail-heading">Order line</h2><button class="icon-button" data-close aria-label="Close"><i data-icon="X"></i></button></div>
     <div id="detail-body"></div>
   </dialog>
-  <dialog id="editor" aria-labelledby="edit-heading">
+  <dialog id="editor" class="work-editor" aria-labelledby="edit-heading">
     <div class="panel-title"><h2 id="edit-heading">Update job</h2><button type="button" class="icon-button" data-close aria-label="Close"><i data-icon="X"></i></button></div>
     <form id="work-form"></form>
-    <div id="history"></div>
+    <div id="history" class="work-history"></div>
+  </dialog>
+  <dialog id="stock-editor" class="work-editor" aria-labelledby="stock-heading">
+    <div class="panel-title"><h2 id="stock-heading">Report shortage</h2><button type="button" class="icon-button" data-close aria-label="Close"><i data-icon="X"></i></button></div>
+    <form id="stock-form"></form>
+    <div id="stock-history" class="work-history"></div>
   </dialog>
   <div role="status" id="notice" hidden></div>
   <noscript>This dashboard needs JavaScript enabled.</noscript>

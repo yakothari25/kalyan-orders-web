@@ -4,6 +4,26 @@ export const jobKey = item => item.time + ':' + item.id;
 export const normalized = name => name.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
 export const stockKey = (id, name) => id ? 'item:' + id : 'name:' + normalized(name);
 
+// Multiple jobs can share one stock record. Preserve the same keys used on the Stock tab.
+export function stockProducts(items) {
+  const products = new Map();
+  for (const item of items) {
+    const key = stockKey(item.id,item.name);
+    if (!products.has(key)) products.set(key,item);
+  }
+  return [...products.values()];
+}
+
+export function stockDefaults(current, reporting) {
+  const open = current && current.status !== 'Restocked';
+  const newShortage = !current || (reporting && !open);
+  return {
+    status:newShortage ? 'Out of stock' : current.status,
+    expected:newShortage ? '' : current.expected,
+    title:newShortage ? 'Report shortage' : 'Update stock'
+  };
+}
+
 export function names(list) {
   const seen = new Map();
   for (const part of list) {
