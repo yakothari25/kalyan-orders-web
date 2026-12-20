@@ -151,6 +151,17 @@ export async function readLabelSheets(tabs, readRanges) {
   return result;
 }
 
+export function defaultUseBy(manufactured) {
+  if (!manufactured) return "";
+  const date = new Date(manufactured + "T00:00:00Z");
+  if (!Number.isFinite(date.getTime()) || date.toISOString().slice(0,10) !== manufactured) return "";
+  const day = date.getUTCDate();
+  date.setUTCMonth(date.getUTCMonth() + 6);
+  // If the day overflowed into the next month, use the target month's last day.
+  if (date.getUTCDate() !== day) date.setUTCDate(0);
+  return date.toISOString().slice(0,10);
+}
+
 // The artwork keeps the dimensions validated by the editor, including the barcode.
 export function labelPageSize({width, height}, orientation = width > height ? "landscape" : "portrait") {
   const rotated = (orientation === "landscape") !== (width > height);

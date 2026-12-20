@@ -1,4 +1,4 @@
-import { code128, findProduct, labelPageSize, labelProducts, matchLabel, normalizeProductName, parseQuantity, readCatalog } from "./label.js";
+import { code128, defaultUseBy, findProduct, labelPageSize, labelProducts, matchLabel, normalizeProductName, parseQuantity, readCatalog } from "./label.js";
 import { createBarcodeFile, createLabelFile } from "./export-label.js";
 import { barcodeStock, barcodeImage, barcodePlan, barcodeProblem, barcodeFormats, barcodeSpec, installPending } from "./barcode.js";
 import { filterPrintHistory, printRecord, historyFormat } from "./label-history.js";
@@ -272,8 +272,13 @@ export function createLabels(loadCatalog, history) {
     autofilledName = product ? name : "";
   }
 
+  function resetUseBy() {
+    field("useBy").value = defaultUseBy(field("manufactured").value);
+  }
+
   function updateFromField({ target, type }) {
     if (target.form !== form) return;
+    if (target === field("manufactured")) resetUseBy();
     if (target === field("name")) {
       const query = target.value.trim();
       const match = type === "change" && query && [...catalogs.products].filter(([,p]) => p.itemCode === query);
@@ -546,7 +551,7 @@ export function createLabels(loadCatalog, history) {
       for (const spec of barcodeFormats) savedCopies.set(spec.id,validUnits && item.units <= spec.limit ? item.units : 1);
       field("copies").value = savedCopies.get(layout);
       field("batch").value = "";
-      field("useBy").value = "";
+      resetUseBy();
       if (item.units > Number(field("copies").max)) status(sourceStatus,"This order exceeds " + field("copies").max + " copies. Choose a smaller print batch.",true);
       else if (!found) status(sourceStatus,"No matching item code in the label catalog. Check the product details.",true);
     } else selectProduct();
@@ -603,6 +608,7 @@ export function createLabels(loadCatalog, history) {
     };
   }
   field("manufactured").value = new Date().toLocaleDateString("sv-SE",{timeZone:"Asia/Kolkata"});
+  resetUseBy();
   // The preview adjusts its own height. Resize only when available width changes.
   let previewWidth;
   new ResizeObserver(([entry]) => {
