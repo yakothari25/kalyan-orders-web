@@ -13,9 +13,10 @@ export function barcodeSpec(layout='3-up') {
   return spec;
 }
 const px = (mm,dpi=300) => Math.round(mm * dpi / 25.4);
-// The ITPP130 prints at 203 dpi. Use its dot grid for the large barcode.
+// Both sticker formats use the 50 mm axis for the bars on the ITPP130.
 const printDpi = 203;
-const largeDots = px(50,printDpi);
+const labelDots = px(50,printDpi);
+const denseSticker = 'Code too long for a 50 mm sticker at 203 dpi.';
 
 export function barcodeProblem(row, layout) {
   const {limit,slots} = barcodeSpec(layout);
@@ -25,7 +26,9 @@ export function barcodeProblem(row, layout) {
   if (!Number.isInteger(row.copies) || row.copies < 1 || row.copies > limit) return 'Use 1–'+limit+' labels.';
   if ([row.name,row.hindiName,row.itemCode,row.price].some(value=>value?.length>160)) return 'Shorten the product details.';
   try {
-    if ((slots===1 ? 42 : 46) / code128(row.itemCode).length < 0.19) return 'Code too long for a 50 mm label.';
+    const modules = code128(row.itemCode).length;
+    if (slots===3 && modules*2 > labelDots) return denseSticker;
+    if (slots===1 && 42 / modules < 0.19) return 'Code too long for a 50 mm label.';
   } catch { return 'Check the barcode characters.'; }
   return '';
 }
@@ -70,34 +73,39 @@ function text(ctx,value,x,y,size,align,limit,bold=false) {
   ctx.fillText(value,x,y);
 }
 
-function drawBars(ctx,code,pad,top,height) {
-  const bars = code128(code);
-  const unit = (ctx.canvas.width - 2*pad)/bars.length;
-  for (let i=0;i<bars.length;i++) {
-    if (bars[i]==='1') ctx.fillRect(pad+Math.round(i*unit),top,Math.round((i+1)*unit)-Math.round(i*unit),height);
-  }
+export function threeUpBarcodeRuns(code,width=labelDots) {
+  const pattern = code128(code);
+  // Round pairs of modules to whole dots. At half-dot pitches the edges
+  // alternate predictably instead of accumulating rounding errors.
+  const dots = Math.floor(2 * labelDots / pattern.length) / 2;
+  if (dots < 2) throw new Error(denseSticker);
+  return barRuns(pattern,width,dots,dots >= 2.5);
 }
 
-export function largeBarcodeRuns(code,width=largeDots) {
+export function largeBarcodeRuns(code,width=labelDots) {
   // Code 128 already includes ten blank modules at each end, so only
   // the text needs the extra 4 mm margins.
   const pattern = code128(code);
-  const available = largeDots / pattern.length;
+  const available = labelDots / pattern.length;
   const whole = Math.floor(available);
   // Use equal whole-dot modules when they fill most of the label. Otherwise
   // round each edge independently so long codes retain the available width.
   const dots = whole >= available * 0.9 ? whole : available;
-  const pitch = dots * width / largeDots;
+  return barRuns(pattern,width,dots,dots >= 3);
+}
+
+function barRuns(pattern,width,dots,trim) {
+  const pitch = dots * width / labelDots;
   const left = (width - pattern.length * pitch) / 2;
   const edge = i => Math.round(left + i * pitch);
   // Allow one dot for thermal spread per continuous black bar. Never
   // shave individual modules or reduce a narrow bar below two dots.
-  const reduction = dots >= 3 ? 1 : 0;
   const runs = [];
   for (const match of pattern.matchAll(/1+/g)) {
     const start = edge(match.index);
-    const end = edge(match.index + match[0].length);
-    runs.push([start,end-start-reduction]);
+    const length = edge(match.index + match[0].length) - start;
+    const reduction = trim && length > 2 ? 1 : 0;
+    runs.push([start,length-reduction]);
   }
   return runs;
 }
@@ -150,20 +158,23 @@ function largeSticker(row,dpi) {
 
 function sticker(row,layout,dpi) {
   if (layout==='50x75') return largeSticker(row,dpi);
-  const ctx = canvas(50,25);
-  const w = ctx.canvas.width, pad = px(2), inner = w - 2*pad;
+  const ctx = canvas(50,25,dpi);
+  const w = px(50), pad = px(2), inner = w - 2*pad;
+  const scaleY = ctx.canvas.height/px(25);
+  ctx.scale(ctx.canvas.width/w,scaleY);
   text(ctx,row.name,w/2,row.hindiName?39:56,30,'center',inner);
   if (row.hindiName) text(ctx,row.hindiName,w/2,80,36,'center',inner);
-  drawBars(ctx,row.itemCode,pad,112,106);
   text(ctx,row.itemCode,pad,251,27,'left',inner*0.51);
   text(ctx,'MRP: ₹'+Number(row.price).toFixed(2),w-pad,251,33,'right',inner*0.46,true);
+  ctx.resetTransform();
+  for (const [start,width] of threeUpBarcodeRuns(row.itemCode,ctx.canvas.width)) {
+    ctx.fillRect(start,Math.round(112*scaleY),width,Math.round(106*scaleY));
+  }
   return ctx.canvas;
 }
 
-// Large sheets use native dots so the driver doesn't need to resample bars.
-// Keep standalone PNGs and three-up sheets at 300 dpi.
-export function barcodeImage({row,count,layout}, portrait=false, single=false) {
-  const dpi = layout==='50x75' && !single ? printDpi : 300;
+// Print and PDF use native dots. PNG export requests its own 300 dpi grid.
+export function barcodeImage({row,count,layout}, portrait=false, single=false, dpi=single ? 300 : printDpi) {
   const label = sticker(row,layout,dpi);
   if (single) return label;
   const ctx = portrait ? canvas(51,76,dpi) : canvas(76,51,dpi);
@@ -173,9 +184,10 @@ export function barcodeImage({row,count,layout}, portrait=false, single=false) {
     return ctx.canvas;
   }
   if (portrait) { ctx.translate(ctx.canvas.width,0); ctx.rotate(Math.PI/2); }
-  const gap = 2;
-  const x = Math.round((px(76)-3*label.height-2*gap)/2);
-  const y = Math.round((px(51)-label.width)/2);
+  ctx.imageSmoothingEnabled = false;
+  const gap = Math.round(2*dpi/300);
+  const x = Math.round((px(76,dpi)-3*label.height-2*gap)/2);
+  const y = Math.round((px(51,dpi)-label.width)/2);
   for (let i=0;i<3;i++) {
     const left = x + i*(label.height+gap);
     if (i<count) {

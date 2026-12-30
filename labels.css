@@ -225,6 +225,15 @@
   html, body { margin: 0; padding: 0; background: #fff; }
   body:has(#print-output:not(:empty)) > :not(#print-output) { display: none !important; }
   #print-output { display: block; }
+  /* Map the original pixels to 8 printer dots/mm (203.2 dpi). Stretching
+     to 100% rounds the sheet to CSS pixels first and blurs narrow bars. */
+  #print-output .three-up img {
+    width: auto;
+    height: auto;
+    max-width: none;
+    transform-origin: top left;
+    transform: scale(calc(96 / 203.2));
+  }
   #print-output > * { break-inside: avoid; print-color-adjust: exact; }
   #print-output > * + * { break-before: page; }
 }

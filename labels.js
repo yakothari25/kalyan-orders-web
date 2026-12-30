@@ -311,6 +311,7 @@ export function createLabels(loadCatalog, history) {
   }
   function makeBarcodePage(part,page) {
     const label = element("article","label barcode-sheet");
+    if (part.layout === "3-up") label.classList.add("three-up");
     label.style.setProperty("--label-width", page.width + "mm");
     label.style.setProperty("--label-height", page.height + "mm");
     label.append(sheetImage(part,page.orientation === "portrait"));

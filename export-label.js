@@ -65,7 +65,7 @@ export async function createBarcodeFile(pages, {width,height,orientation}, name,
   const large = pages[0].layout === '50x75';
   if (format !== 'pdf') {
     const single = large || format === 'single';
-    const canvas = barcodeImage(pages[0],portrait,single);
+    const canvas = barcodeImage(pages[0],portrait,single,outputDpi);
     const blob = await stickerPng(canvas);
     return labelFile(blob,(large?'50x75-':single?'50x25-':'3up-')+name,'png');
   }
